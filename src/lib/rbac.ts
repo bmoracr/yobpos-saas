@@ -81,7 +81,7 @@ export const ROLE_META: Record<AppRole, RoleMeta> = {
     label: "Cajero",
     shortLabel: "Cajero",
     description:
-      "Operación de mostrador: Caja POS, movimientos operativos, cobro de abonos a clientes y consulta de ventas (sin apertura/cierre ni cortes).",
+      "Operación de mostrador: Caja POS, movimientos operativos, cierre de su turno, cobro de abonos a clientes y consulta de ventas (sin apertura de caja ni historial de cortes).",
     badgeClass: "bg-slate-700 text-slate-200 ring-1 ring-slate-600",
     defaultPath: "/app/pos",
   },
@@ -164,7 +164,13 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
     "USERS_MANAGE",
   ],
   INVENTORY: ["PRODUCTS_MANAGE", "STOCK_REPLENISH", "PURCHASES_VIEW", "PURCHASES_MANAGE"],
-  CASHIER: ["POS_OPERATE", "CASH_REGISTER_OPERATE", "SALES_VIEW", "CUSTOMERS_OPERATE"],
+  CASHIER: [
+    "POS_OPERATE",
+    "CASH_REGISTER_OPERATE",
+    "CASH_REGISTER_CLOSE",
+    "SALES_VIEW",
+    "CUSTOMERS_OPERATE",
+  ],
   ACCOUNTANT: ["SALES_VIEW", "SALES_EXPORT_CSV", "REPORTS_VIEW", "PURCHASES_VIEW"],
 };
 

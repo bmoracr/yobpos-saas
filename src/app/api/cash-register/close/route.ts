@@ -13,7 +13,7 @@ const closeSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const session = await requireSession(["OWNER", "MANAGER"]);
+    const session = await requireSession(["OWNER", "MANAGER", "CASHIER"]);
     const body = await request.json();
     const parsed = closeSchema.safeParse(body);
     if (!parsed.success) {

@@ -881,7 +881,7 @@ function CajaOperativaContent() {
                   <div>
                     <h3 className="text-base font-bold text-slate-900">Cerrar Turno y Arquear</h3>
                     <p className="text-xs text-slate-500">
-                      Supervisión y cierre de caja. El corte quedará inmutable en historial.
+                      Cuenta los billetes y monedas en gaveta para cerrar el turno. El corte quedará inmutable en historial.
                     </p>
                   </div>
                 </div>
