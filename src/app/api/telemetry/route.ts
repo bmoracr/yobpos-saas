@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@/lib/auth";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 import { resolveModuleFromPath } from "@/lib/telemetry";
 
 const telemetryEventSchema = z.object({
@@ -44,7 +45,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const session = await getSession();
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    const session = token ? await verifySessionToken(token) : null;
 
     // No contaminar analítica comercial cuando el dueño navega en /admin
     const filteredEvents = parsed.data.events.filter(

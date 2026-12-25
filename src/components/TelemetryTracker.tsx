@@ -20,6 +20,10 @@ interface QueuedEvent {
   sessionKey: string;
 }
 
+const FLUSH_INTERVAL_MS = 30000;
+const MAX_BATCH_BEFORE_FLUSH = 30;
+const TRACK_ALL_CLICKS = process.env.NEXT_PUBLIC_TELEMETRY_ALL_CLICKS === "true";
+
 function getOrCreateSessionKey(): string {
   try {
     const existing = window.sessionStorage.getItem("yobpos_session_key");
@@ -55,7 +59,7 @@ export function TelemetryTracker() {
       ...ev,
       sessionKey: sessionKeyRef.current,
     });
-    if (queueRef.current.length >= 15) {
+    if (queueRef.current.length >= MAX_BATCH_BEFORE_FLUSH) {
       flushQueue();
     }
   }
@@ -124,12 +128,14 @@ export function TelemetryTracker() {
       const now = Date.now();
       lastClickRef.current = { elementId, path: currentPath, ts: now };
 
-      enqueue({
-        eventType: "BUTTON_CLICK",
-        elementId,
-        path: currentPath,
-        status: "SUCCESS",
-      });
+      if (TRACK_ALL_CLICKS || actionable.hasAttribute("data-track")) {
+        enqueue({
+          eventType: "BUTTON_CLICK",
+          elementId,
+          path: currentPath,
+          status: "SUCCESS",
+        });
+      }
 
       // Detección de "dead click" / clics repetidos sin efecto aparente
       const burstKey = `${currentPath}::${elementId}`;
@@ -304,7 +310,7 @@ export function TelemetryTracker() {
     window.addEventListener("error", handleWindowError);
     window.addEventListener("unhandledrejection", handleRejection);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    const interval = window.setInterval(flushQueue, 2500);
+    const interval = window.setInterval(flushQueue, FLUSH_INTERVAL_MS);
 
     return () => {
       flushQueue();
