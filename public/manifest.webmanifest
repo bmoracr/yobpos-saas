@@ -1,0 +1,17 @@
+{
+  "name": "YOB.POS — Punto de Venta Costa Rica",
+  "short_name": "YOB.POS",
+  "description": "Sistema punto de venta multi-comercio para pulperías, abarrotes y tiendas de ropa en Costa Rica con soporte Hacienda v4.4, CABYS y SINPE Móvil.",
+  "start_url": "/app/pos",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "lang": "es-CR",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

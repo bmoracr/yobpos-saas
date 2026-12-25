@@ -1,0 +1,510 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Para migrar a Supabase / PostgreSQL en la nube, cambie únicamente provider = "postgresql"
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Tenant {
+  id               String   @id @default(cuid())
+  name             String
+  legalName        String
+  businessType     String   @default("PULPERIA") // PULPERIA | ABARROTES | ROPA | GENERAL
+  idType           String   @default("02") // 01 Física | 02 Jurídica | 03 DIMEX | 04 NITE
+  taxId            String
+  economicActivity String   @default("471101")
+  email            String
+  phone            String   @default("")
+  sinpePhone       String   @default("")
+  province         String   @default("San José")
+  canton           String   @default("Central")
+  district         String   @default("Carmen")
+  address          String   @default("Costa Rica")
+  usdExchangeRate  Float    @default(515)
+  haciendaMode     String   @default("LOCAL_SIMULATION") // LOCAL_SIMULATION | SANDBOX | PRODUCTION
+  branchCode       String   @default("001")
+  terminalCode     String   @default("00001")
+  brandColor       String   @default("#059669")
+  logoInitials     String   @default("")
+  logoUrl             String   @default("")
+  receiptFooter       String   @default("¡Gracias por su compra! Pura Vida.")
+  onboardingDismissed Boolean  @default(false)
+  nextTeSeq        Int      @default(1)
+  nextFeSeq        Int      @default(1)
+  nextNcSeq        Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  subscription       Subscription?
+  users              User[]
+  categories         Category[]
+  products           Product[]
+  variants           ProductVariant[]
+  cashSessions       CashRegisterSession[]
+  cashMovements      CashMovement[]
+  sales              Sale[]
+  creditNotes        CreditNote[]
+  inventoryMovements InventoryMovement[]
+  haciendaConfig     HaciendaConfig?
+  paymentGateways    PaymentGatewayConfig[]
+  productEvents      ProductEvent[]
+  auditLogs          AuditLog[]
+  customers          Customer[]
+  creditAccounts     CreditAccount[]
+  creditPayments     CreditPayment[]
+  supplierPurchases  SupplierPurchase[]
+}
+
+model Subscription {
+  id               String   @id @default(cuid())
+  tenantId         String   @unique
+  planCode         String   @default("EMPRENDEDOR") // EMPRENDEDOR | PROFESIONAL | EMPRESARIAL
+  status           String   @default("TRIAL") // TRIAL | ACTIVE | PAST_DUE | CANCELLED
+  priceCrc         Float    @default(12000)
+  billingCycle     String   @default("MONTHLY") // MONTHLY | ANNUAL
+  paymentProvider  String   @default("TILOPAY") // TILOPAY | ONVOPAY | SINPE_MANUAL
+  trialEndsAt      DateTime
+  currentPeriodEnd DateTime
+  maxUsers         Int      @default(2)
+  maxProducts      Int      @default(500)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String
+  name         String
+  username     String?  @unique
+  email        String?  @unique
+  passwordHash String
+  pinHash      String   @default("")
+  role         String   @default("CASHIER") // SUPER_ADMIN | OWNER | MANAGER | INVENTORY | CASHIER | ACCOUNTANT
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cashSessions       CashRegisterSession[]
+  cashMovements      CashMovement[]
+  sales              Sale[]
+  creditNotes        CreditNote[]
+  inventoryMovements InventoryMovement[]
+  auditLogs          AuditLog[]
+  creditAccounts     CreditAccount[]
+  creditPayments     CreditPayment[]
+  supplierPurchases  SupplierPurchase[]
+
+  @@index([tenantId])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  color     String   @default("#059669")
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([tenantId, name])
+}
+
+model Product {
+  id              String   @id @default(cuid())
+  tenantId        String
+  categoryId      String?
+  name            String
+  description     String   @default("")
+  sku             String
+  barcode         String   @default("")
+  cabysCode       String   @default("6222100000000")
+  ivaRate         Float    @default(13) // 0 | 1 | 2 | 4 | 8 | 13
+  ivaTariffCode   String   @default("08") // 01 | 02 | 03 | 04 | 07 | 08
+  unitOfMeasure   String   @default("Unid") // Unid | kg | g | L
+  allowDecimalQty Boolean  @default(false)
+  hasVariants     Boolean  @default(false)
+  price           Float // PVP final con IVA incluido en CRC
+  cost            Float    @default(0)
+  stock           Float    @default(0)
+  minStock        Float    @default(5)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category           Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  variants           ProductVariant[]
+  saleItems          SaleItem[]
+  inventoryMovements InventoryMovement[]
+
+  @@index([tenantId, barcode])
+  @@index([tenantId, sku])
+  @@index([tenantId, isActive])
+}
+
+model ProductVariant {
+  id            String  @id @default(cuid())
+  tenantId      String
+  productId     String
+  size          String
+  color         String
+  sku           String
+  barcode       String  @default("")
+  priceOverride Float?
+  stock         Float   @default(0)
+  minStock      Float   @default(3)
+  isActive      Boolean @default(true)
+
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  saleItems          SaleItem[]
+  inventoryMovements InventoryMovement[]
+
+  @@index([tenantId, barcode])
+  @@index([productId])
+}
+
+model CashRegisterSession {
+  id            String    @id @default(cuid())
+  tenantId      String
+  userId        String
+  status        String    @default("OPEN") // OPEN | CLOSED
+  openingAmount Float
+  expectedCash  Float?
+  countedCash   Float?
+  difference    Float?
+  notes         String    @default("")
+  openedAt      DateTime  @default(now())
+  closedAt      DateTime?
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User           @relation(fields: [userId], references: [id])
+  movements CashMovement[]
+  sales     Sale[]
+
+  @@index([tenantId, status])
+}
+
+model CashMovement {
+  id        String   @id @default(cuid())
+  tenantId  String
+  sessionId String
+  userId    String
+  type      String // IN | OUT
+  amount    Float
+  reason    String
+  createdAt DateTime @default(now())
+
+  tenant  Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session CashRegisterSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User                @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, sessionId])
+}
+
+model Sale {
+  id               String   @id @default(cuid())
+  tenantId         String
+  sessionId        String
+  userId           String
+  docType          String   @default("TE") // TE | FE
+  docTypeCode      String   @default("04") // 04 Tiquete | 01 Factura
+  consecutive      String
+  clave            String
+  haciendaStatus   String   @default("SIMULATED_ACCEPTED") // SIMULATED_ACCEPTED | PENDING | ACCEPTED | REJECTED
+  xmlPayload       String
+  customerName     String   @default("Cliente Contado")
+  customerIdType   String   @default("")
+  customerTaxId    String   @default("")
+  customerEmail    String   @default("")
+  customerActivity String   @default("")
+  subtotal         Float // Neto sin IVA en CRC
+  discountTotal    Float    @default(0)
+  taxTotal         Float
+  total            Float
+  currency         String   @default("CRC")
+  exchangeRate     Float    @default(515)
+  changeGiven      Float    @default(0)
+  status           String   @default("COMPLETED") // COMPLETED | PARTIALLY_REFUNDED | REFUNDED
+  createdAt        DateTime @default(now())
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session     CashRegisterSession @relation(fields: [sessionId], references: [id])
+  user        User                @relation(fields: [userId], references: [id])
+  items       SaleItem[]
+  payments    SalePayment[]
+  creditNotes CreditNote[]
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, consecutive])
+}
+
+model SaleItem {
+  id            String  @id @default(cuid())
+  saleId        String
+  productId     String
+  variantId     String?
+  productName   String
+  variantLabel  String  @default("")
+  cabysCode     String
+  unitOfMeasure String  @default("Unid")
+  quantity      Float
+  returnedQty   Float   @default(0)
+  unitPrice     Float
+  discount      Float   @default(0)
+  ivaRate       Float
+  ivaTariffCode String
+  netAmount     Float
+  taxAmount     Float
+  lineTotal     Float
+
+  sale    Sale            @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
+}
+
+model SalePayment {
+  id               String  @id @default(cuid())
+  saleId           String
+  methodCode       String // 01 Efectivo | 02 Tarjeta | 04 Transferencia | 06 SINPE Móvil | 99 Otros
+  methodLabel      String
+  amountCrc        Float
+  receivedCurrency String  @default("CRC") // CRC | USD
+  receivedAmount   Float
+  reference        String?
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+}
+
+model CreditNote {
+  id             String   @id @default(cuid())
+  tenantId       String
+  saleId         String
+  userId         String
+  consecutive    String
+  clave          String
+  reason         String
+  subtotal       Float
+  taxTotal       Float
+  total          Float
+  isPartial      Boolean  @default(false)
+  haciendaStatus String   @default("SIMULATED_ACCEPTED")
+  xmlPayload     String
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sale   Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, saleId])
+}
+
+model InventoryMovement {
+  id            String   @id @default(cuid())
+  tenantId      String
+  productId     String
+  variantId     String?
+  userId        String
+  type          String // SALE | RESTOCK | ADJUSTMENT | RETURN | LOSS | INTERNAL_USE
+  quantityDelta Float
+  unitCost      Float    @default(0)
+  note          String   @default("")
+  createdAt     DateTime @default(now())
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  user    User            @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, productId])
+}
+
+model HaciendaConfig {
+  id              String    @id @default(cuid())
+  tenantId        String    @unique
+  environment     String    @default("LOCAL_SIMULATION") // LOCAL_SIMULATION | SANDBOX | PRODUCTION
+  atvUsername     String    @default("")
+  atvPasswordEnc  String    @default("")
+  p12FileName     String    @default("")
+  p12SizeBytes    Int       @default(0)
+  p12DataEnc      String    @default("")
+  p12PinEnc       String    @default("")
+  p12UploadedAt   DateTime?
+  lastTestAt      DateTime?
+  lastTestStatus  String    @default("UNCONFIGURED") // UNCONFIGURED | VERIFIED | ERROR
+  lastTestMessage String    @default("")
+  updatedAt       DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model PaymentGatewayConfig {
+  id               String    @id @default(cuid())
+  tenantId         String
+  provider         String // TILOPAY | ONVOPAY | SINPE
+  isEnabled        Boolean   @default(false)
+  environment      String    @default("SANDBOX") // SANDBOX | PRODUCTION
+  publicKey        String    @default("")
+  apiUser          String    @default("")
+  extraMeta        String    @default("{}")
+  secretKeyEnc     String    @default("")
+  webhookSecretEnc String    @default("")
+  lastTestAt       DateTime?
+  lastTestStatus   String    @default("UNCONFIGURED") // UNCONFIGURED | VERIFIED | ERROR
+  lastTestMessage  String    @default("")
+  updatedAt        DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, provider])
+  @@index([tenantId])
+}
+
+model ProductEvent {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  userId       String?
+  sessionKey   String   @default("")
+  eventType    String // PAGE_VIEW | BUTTON_CLICK | FEATURE_USED | API_ERROR | CLIENT_ERROR | DEAD_CLICK
+  module       String // landing | registro | login | dashboard | pos | productos | ventas | caja | integraciones | suscripcion | configuracion | comprobante | other
+  elementId    String   @default("")
+  path         String   @default("")
+  status       String   @default("SUCCESS") // SUCCESS | ERROR | NO_EFFECT
+  statusCode   Int?
+  durationMs   Int?
+  errorMessage String   @default("")
+  metadata     String   @default("{}")
+  createdAt    DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([eventType, createdAt])
+  @@index([module, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String
+  userId     String?
+  userName   String   @default("")
+  userRole   String   @default("")
+  action     String
+  entityType String
+  entityId   String   @default("")
+  summary    String
+  severity   String   @default("INFO") // INFO | WARN | ALERT
+  beforeJson String   @default("")
+  afterJson  String   @default("")
+  amountCrc  Float    @default(0)
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, userId, createdAt])
+  @@index([tenantId, severity, createdAt])
+  @@index([tenantId, action])
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  idType      String   @default("01")
+  taxId       String   @default("")
+  phone       String   @default("")
+  email       String   @default("")
+  creditLimit Float    @default(50000)
+  notes       String   @default("")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  creditAccounts CreditAccount[]
+
+  @@index([tenantId, isActive])
+  @@index([tenantId, taxId])
+}
+
+model CreditAccount {
+  id            String    @id @default(cuid())
+  tenantId      String
+  customerId    String
+  userId        String
+  type          String    @default("FIADO") // FIADO | APARTADO
+  status        String    @default("OPEN") // OPEN | PAID | CANCELLED
+  description   String    @default("")
+  totalAmount   Float
+  paidAmount    Float     @default(0)
+  balanceAmount Float
+  dueDate       DateTime?
+  itemsJson     String    @default("[]")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id])
+  payments CreditPayment[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, customerId])
+}
+
+model CreditPayment {
+  id          String   @id @default(cuid())
+  tenantId    String
+  accountId   String
+  userId      String
+  amount      Float
+  methodCode  String   @default("01") // 01 Efectivo | 02 Tarjeta | 04 Transferencia | 06 SINPE
+  methodLabel String   @default("Efectivo")
+  reference   String   @default("")
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account CreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, accountId])
+}
+
+model SupplierPurchase {
+  id               String   @id @default(cuid())
+  tenantId         String
+  userId           String
+  supplierName     String
+  supplierTaxId    String   @default("")
+  invoiceNumber    String   @default("")
+  clave            String   @default("")
+  issueDate        DateTime @default(now())
+  currency         String   @default("CRC")
+  subtotal         Float
+  taxTotal         Float
+  total            Float
+  acceptanceStatus String   @default("ACCEPTED") // ACCEPTED | PARTIAL_ACCEPTED | REJECTED
+  xmlFilename      String   @default("")
+  xmlPayload       String   @default("")
+  itemsJson        String   @default("[]")
+  stockApplied     Boolean  @default(false)
+  notes            String   @default("")
+  createdAt        DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, issueDate])
+  @@index([tenantId, acceptanceStatus])
+}
