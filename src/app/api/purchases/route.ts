@@ -135,6 +135,8 @@ export async function POST(request: Request) {
               productId: dbProd.id,
               userId: session.userId,
               type: "RESTOCK",
+              referenceType: "PURCHASE",
+              referenceId: d.invoiceNumber || d.clave || d.supplierName,
               quantityDelta: item.quantity,
               unitCost: item.unitPrice > 0 ? round2(item.unitPrice) : dbProd.cost,
               note: `Compra XML ${d.invoiceNumber || d.supplierName}`,

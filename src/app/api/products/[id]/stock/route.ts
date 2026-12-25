@@ -87,6 +87,7 @@ export async function POST(
           variantId: variantId || null,
           userId: session.userId,
           type: effectiveType,
+          referenceType: "MANUAL",
           quantityDelta: effectiveDelta,
           unitCost: product.cost || 0,
           note,

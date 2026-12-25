@@ -482,8 +482,10 @@ export async function POST(request: Request) {
             variantId: line.variantId,
             userId: session.userId,
             type: "SALE",
+            referenceType: "SALE",
+            referenceId: sale.id,
             quantityDelta: -line.quantity,
-            note: `Venta ${consecutive}`,
+            note: `Salida por venta ${consecutive}`,
           },
         });
       }

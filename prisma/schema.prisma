@@ -90,7 +90,8 @@ model User {
   createdAt    DateTime @default(now())
 
   tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  cashSessions       CashRegisterSession[]
+  cashSessions       CashRegisterSession[] @relation("CashSessionOpenedBy")
+  closedCashSessions CashRegisterSession[] @relation("CashSessionClosedBy")
   cashMovements      CashMovement[]
   sales              Sale[]
   creditNotes        CreditNote[]
@@ -172,41 +173,52 @@ model ProductVariant {
 }
 
 model CashRegisterSession {
-  id            String    @id @default(cuid())
-  tenantId      String
-  userId        String
-  status        String    @default("OPEN") // OPEN | CLOSED
-  openingAmount Float
-  expectedCash  Float?
-  countedCash   Float?
-  difference    Float?
-  notes         String    @default("")
-  openedAt      DateTime  @default(now())
-  closedAt      DateTime?
+  id             String    @id @default(cuid())
+  tenantId       String
+  userId         String
+  closedByUserId String?
+  registerLabel  String    @default("Caja Principal")
+  branchCode     String    @default("001")
+  status         String    @default("OPEN") // OPEN | CLOSED
+  openingAmount  Float
+  expectedCash   Float?
+  countedCash    Float?
+  difference     Float?
+  notes          String    @default("")
+  openedAt       DateTime  @default(now())
+  closedAt       DateTime?
 
-  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user      User           @relation(fields: [userId], references: [id])
-  movements CashMovement[]
-  sales     Sale[]
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user           User            @relation("CashSessionOpenedBy", fields: [userId], references: [id])
+  closedBy       User?           @relation("CashSessionClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  movements      CashMovement[]
+  sales          Sale[]
+  creditPayments CreditPayment[]
 
   @@index([tenantId, status])
+  @@index([tenantId, openedAt])
 }
 
 model CashMovement {
-  id        String   @id @default(cuid())
-  tenantId  String
-  sessionId String
-  userId    String
-  type      String // IN | OUT
-  amount    Float
-  reason    String
-  createdAt DateTime @default(now())
+  id              String   @id @default(cuid())
+  tenantId        String
+  sessionId       String
+  userId          String
+  type            String // IN | OUT
+  category        String   @default("MANUAL") // MANUAL | CREDIT_PAYMENT | CREDIT_SETTLEMENT
+  methodCode      String   @default("01") // 01 | 02 | 04 | 06 | 99
+  creditPaymentId String?  @unique
+  amount          Float
+  reason          String
+  createdAt       DateTime @default(now())
 
-  tenant  Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  session CashRegisterSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  user    User                @relation(fields: [userId], references: [id])
+  tenant        Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session       CashRegisterSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user          User                @relation(fields: [userId], references: [id])
+  creditPayment CreditPayment?      @relation(fields: [creditPaymentId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, sessionId])
+  @@index([tenantId, category])
 }
 
 model Sale {
@@ -312,18 +324,24 @@ model InventoryMovement {
   productId     String
   variantId     String?
   userId        String
-  type          String // SALE | RESTOCK | ADJUSTMENT | RETURN | LOSS | INTERNAL_USE
+  customerId    String?
+  type          String // SALE | CREDIT_SALE | LAYAWAY | RESTOCK | ADJUSTMENT | RETURN | LOSS | INTERNAL_USE
+  referenceType String   @default("")
+  referenceId   String   @default("")
   quantityDelta Float
   unitCost      Float    @default(0)
   note          String   @default("")
   createdAt     DateTime @default(now())
 
-  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
-  user    User            @relation(fields: [userId], references: [id])
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product  Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant  ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  user     User            @relation(fields: [userId], references: [id])
+  customer Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, productId])
+  @@index([tenantId, type, createdAt])
+  @@index([tenantId, customerId])
 }
 
 model HaciendaConfig {
@@ -417,21 +435,25 @@ model AuditLog {
 }
 
 model Customer {
-  id          String   @id @default(cuid())
-  tenantId    String
-  name        String
-  idType      String   @default("01")
-  taxId       String   @default("")
-  phone       String   @default("")
-  email       String   @default("")
-  creditLimit Float    @default(50000)
-  notes       String   @default("")
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  tenantId              String
+  name                  String
+  idType                String   @default("01")
+  taxId                 String   @default("")
+  phone                 String   @default("")
+  email                 String   @default("")
+  creditLimit           Float    @default(50000)
+  maxBalance            Float?
+  creditEnabled         Boolean  @default(true)
+  creditSuspendedReason String   @default("")
+  notes                 String   @default("")
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
-  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  creditAccounts CreditAccount[]
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  creditAccounts     CreditAccount[]
+  inventoryMovements InventoryMovement[]
 
   @@index([tenantId, isActive])
   @@index([tenantId, taxId])
@@ -467,6 +489,8 @@ model CreditPayment {
   tenantId    String
   accountId   String
   userId      String
+  sessionId   String?
+  paymentKind String   @default("PARTIAL") // PARTIAL | SETTLEMENT | INITIAL
   amount      Float
   methodCode  String   @default("01") // 01 Efectivo | 02 Tarjeta | 04 Transferencia | 06 SINPE
   methodLabel String   @default("Efectivo")
@@ -474,11 +498,14 @@ model CreditPayment {
   note        String   @default("")
   createdAt   DateTime @default(now())
 
-  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  account CreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  user    User          @relation(fields: [userId], references: [id])
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account      CreditAccount        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id])
+  session      CashRegisterSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  cashMovement CashMovement?
 
   @@index([tenantId, accountId])
+  @@index([tenantId, sessionId])
 }
 
 model SupplierPurchase {

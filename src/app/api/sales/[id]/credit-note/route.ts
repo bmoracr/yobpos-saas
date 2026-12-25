@@ -251,6 +251,8 @@ export async function POST(
             variantId: line.dbItem.variantId,
             userId: session.userId,
             type: "RETURN",
+            referenceType: "CREDIT_NOTE",
+            referenceId: creditNote.id,
             quantityDelta: line.quantity,
             unitCost: updatedProd.cost,
             note: `${isPartial ? "Devolución parcial" : "Nota de Crédito"} ${consecutive} (Ref: ${sale.consecutive})`,

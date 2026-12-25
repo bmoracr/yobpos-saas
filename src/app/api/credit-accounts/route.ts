@@ -27,6 +27,11 @@ const createAccountSchema = z.object({
   items: z.array(accountItemSchema).optional().default([]),
 });
 
+function csvCell(val: unknown): string {
+  const s = String(val ?? "");
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 export async function GET(request: Request) {
   try {
     const session = await requireSession(["OWNER", "MANAGER", "CASHIER"]);
@@ -34,6 +39,7 @@ export async function GET(request: Request) {
     const type = searchParams.get("type") || "";
     const status = searchParams.get("status") || "";
     const customerId = searchParams.get("customerId") || "";
+    const format = (searchParams.get("format") || "").toLowerCase();
 
     const accounts = await prisma.creditAccount.findMany({
       where: {
@@ -46,29 +52,103 @@ export async function GET(request: Request) {
       },
       include: {
         customer: {
-          select: { id: true, name: true, phone: true, taxId: true, creditLimit: true },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            taxId: true,
+            creditLimit: true,
+            maxBalance: true,
+            creditEnabled: true,
+            creditSuspendedReason: true,
+          },
         },
         user: { select: { name: true } },
         payments: {
-          include: { user: { select: { name: true } } },
+          include: {
+            user: { select: { name: true } },
+            session: { select: { id: true, registerLabel: true } },
+          },
           orderBy: { createdAt: "desc" },
         },
       },
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     });
 
+    if (format === "csv") {
+      const headers = [
+        "Cliente",
+        "Cedula",
+        "Telefono",
+        "Tipo",
+        "Estado",
+        "Detalle",
+        "Total",
+        "Abonado",
+        "SaldoPendiente",
+        "FechaCreacion",
+        "FechaVencimiento",
+        "RegistradoPor",
+      ];
+      const rows = accounts.map((a) => [
+        a.customer.name,
+        a.customer.taxId,
+        a.customer.phone,
+        a.type,
+        a.status,
+        a.description,
+        a.totalAmount,
+        a.paidAmount,
+        a.balanceAmount,
+        a.createdAt.toISOString(),
+        a.dueDate ? a.dueDate.toISOString() : "",
+        a.user?.name || "Usuario",
+      ]);
+      const csv =
+        "\uFEFF" +
+        [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+
+      return new NextResponse(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="yobpos-cuentas-por-cobrar.csv"`,
+        },
+      });
+    }
+
     const now = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
     let openFiadoTotal = 0;
     let openApartadoTotal = 0;
+    let totalCollected = 0;
     let overdueCount = 0;
+    let overdueTotal = 0;
+    let dueSoonTotal = 0;
+    let currentTotal = 0;
     const customerIdsWithBalance = new Set<string>();
 
     const formatted = accounts.map((a) => {
+      totalCollected = round2(totalCollected + a.paidAmount);
       if (a.status === "OPEN") {
         customerIdsWithBalance.add(a.customerId);
         if (a.type === "FIADO") openFiadoTotal = round2(openFiadoTotal + a.balanceAmount);
-        if (a.type === "APARTADO") openApartadoTotal = round2(openApartadoTotal + a.balanceAmount);
-        if (a.dueDate && a.dueDate.getTime() < now) overdueCount += 1;
+        if (a.type === "APARTADO") {
+          openApartadoTotal = round2(openApartadoTotal + a.balanceAmount);
+        }
+        if (a.dueDate) {
+          const diff = a.dueDate.getTime() - now;
+          if (diff < 0) {
+            overdueCount += 1;
+            overdueTotal = round2(overdueTotal + a.balanceAmount);
+          } else if (diff <= sevenDaysMs) {
+            dueSoonTotal = round2(dueSoonTotal + a.balanceAmount);
+          } else {
+            currentTotal = round2(currentTotal + a.balanceAmount);
+          }
+        } else {
+          currentTotal = round2(currentTotal + a.balanceAmount);
+        }
       }
       let items: unknown[] = [];
       try {
@@ -98,8 +178,12 @@ export async function GET(request: Request) {
       summary: {
         openFiadoTotal,
         openApartadoTotal,
+        totalCollected,
         customersWithBalance: customerIdsWithBalance.size,
         overdueCount,
+        overdueTotal,
+        dueSoonTotal,
+        currentTotal,
       },
     });
   } catch (error) {
@@ -145,15 +229,51 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Cliente no encontrado." }, { status: 404 });
     }
 
+    if (d.type === "FIADO" && !customer.creditEnabled) {
+      return NextResponse.json(
+        {
+          error: `El crédito de ${customer.name} está suspendido${customer.creditSuspendedReason ? `: ${customer.creditSuspendedReason}` : "."}`,
+        },
+        { status: 403 }
+      );
+    }
+
     const balanceAmount = round2(totalAmount - initialPayment);
-    if (d.type === "FIADO" && customer.creditLimit > 0) {
+    const effectiveCap =
+      customer.maxBalance !== null && customer.maxBalance > 0
+        ? Math.min(
+            customer.creditLimit > 0 ? customer.creditLimit : customer.maxBalance,
+            customer.maxBalance
+          )
+        : customer.creditLimit;
+
+    if (d.type === "FIADO" && effectiveCap > 0) {
       const currentFiado = round2(
         customer.creditAccounts.reduce((s, a) => s + a.balanceAmount, 0)
       );
-      if (currentFiado + balanceAmount > customer.creditLimit + 0.01) {
+      if (currentFiado + balanceAmount > effectiveCap + 0.01) {
         return NextResponse.json(
           {
-            error: `El fiado excede el límite de crédito de ${customer.name} (límite: ₡${customer.creditLimit.toLocaleString("es-CR")}, saldo actual: ₡${currentFiado.toLocaleString("es-CR")}).`,
+            error: `El fiado excede el tope de crédito de ${customer.name} (máximo permitido: ₡${effectiveCap.toLocaleString("es-CR")}, saldo actual: ₡${currentFiado.toLocaleString("es-CR")}).`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Si hay prima / abono inicial, debe haber caja abierta para contabilizar el ingreso.
+    let openShift: { id: string; registerLabel: string } | null = null;
+    if (initialPayment > 0) {
+      openShift = await prisma.cashRegisterSession.findFirst({
+        where: { tenantId: session.tenantId, status: "OPEN" },
+        select: { id: true, registerLabel: true },
+        orderBy: { openedAt: "desc" },
+      });
+      if (!openShift) {
+        return NextResponse.json(
+          {
+            error:
+              "Debe haber una caja abierta para registrar una prima o abono inicial. Solicita apertura de caja a un Supervisor o registra el fiado con prima ₡0.",
           },
           { status: 400 }
         );
@@ -163,6 +283,9 @@ export async function POST(request: Request) {
     const dueDate = d.dueDate ? new Date(`${d.dueDate}T23:59:59-06:00`) : null;
     const methodLabel = getPaymentMethodLabel(d.methodCode);
     const status = balanceAmount <= 0.01 ? "PAID" : "OPEN";
+    const paymentKind = status === "PAID" ? "SETTLEMENT" : "INITIAL";
+    const cashCategory =
+      status === "PAID" ? "CREDIT_SETTLEMENT" : "CREDIT_PAYMENT";
 
     const account = await prisma.$transaction(async (tx) => {
       const created = await tx.creditAccount.create({
@@ -187,23 +310,47 @@ export async function POST(request: Request) {
         },
         include: {
           customer: {
-            select: { id: true, name: true, phone: true, taxId: true, creditLimit: true },
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              taxId: true,
+              creditLimit: true,
+              maxBalance: true,
+              creditEnabled: true,
+            },
           },
           payments: true,
         },
       });
 
-      if (initialPayment > 0) {
-        await tx.creditPayment.create({
+      if (initialPayment > 0 && openShift) {
+        const initialPay = await tx.creditPayment.create({
           data: {
             tenantId: session.tenantId,
             accountId: created.id,
             userId: session.userId,
+            sessionId: openShift.id,
+            paymentKind,
             amount: initialPayment,
             methodCode: d.methodCode,
             methodLabel,
             reference: d.reference,
             note: d.type === "APARTADO" ? "Prima inicial de apartado" : "Abono inicial",
+          },
+        });
+
+        await tx.cashMovement.create({
+          data: {
+            tenantId: session.tenantId,
+            sessionId: openShift.id,
+            userId: session.userId,
+            type: "IN",
+            category: cashCategory,
+            methodCode: d.methodCode,
+            creditPaymentId: initialPay.id,
+            amount: initialPayment,
+            reason: `${status === "PAID" ? "Cancelación" : "Abono inicial"} de ${d.type === "FIADO" ? "fiado" : "apartado"} (${methodLabel}) — ${customer.name}`,
           },
         });
       }
@@ -230,10 +377,13 @@ export async function POST(request: Request) {
             productId: dbProd.id,
             variantId: item.variantId || null,
             userId: session.userId,
-            type: "SALE",
+            customerId: customer.id,
+            type: d.type === "FIADO" ? "CREDIT_SALE" : "LAYAWAY",
+            referenceType: "CREDIT_ACCOUNT",
+            referenceId: created.id,
             quantityDelta: -item.quantity,
             unitCost: dbProd.cost,
-            note: `${d.type} a ${customer.name}`,
+            note: `${d.type === "FIADO" ? "Salida por fiado" : "Salida por apartado"} — ${customer.name}`,
           },
         });
       }
@@ -252,7 +402,14 @@ export async function POST(request: Request) {
       summary: `Registró ${d.type === "FIADO" ? "fiado" : "apartado"} de ₡${totalAmount} a ${customer.name} (prima: ₡${initialPayment}, saldo: ₡${balanceAmount})`,
       severity: balanceAmount >= 25000 ? "WARN" : "INFO",
       amountCrc: totalAmount,
-      after: { type: d.type, totalAmount, initialPayment, balanceAmount },
+      after: {
+        type: d.type,
+        totalAmount,
+        initialPayment,
+        balanceAmount,
+        itemsCount: d.items.length,
+        cashSessionId: openShift?.id || null,
+      },
     });
 
     return NextResponse.json({ account }, { status: 201 });

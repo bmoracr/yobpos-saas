@@ -13,7 +13,7 @@ const closeSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const session = await requireSession(["OWNER", "MANAGER", "CASHIER"]);
+    const session = await requireSession(["OWNER", "MANAGER"]);
     const body = await request.json();
     const parsed = closeSchema.safeParse(body);
     if (!parsed.success) {
@@ -25,6 +25,7 @@ export async function POST(request: Request) {
 
     const openShift = await prisma.cashRegisterSession.findFirst({
       where: { tenantId: session.tenantId, status: "OPEN" },
+      include: { user: { select: { name: true } } },
     });
     if (!openShift) {
       return NextResponse.json(
@@ -46,6 +47,7 @@ export async function POST(request: Request) {
       where: { id: openShift.id },
       data: {
         status: "CLOSED",
+        closedByUserId: session.userId,
         expectedCash,
         countedCash,
         difference,
@@ -54,6 +56,7 @@ export async function POST(request: Request) {
       },
       include: {
         user: { select: { name: true } },
+        closedBy: { select: { name: true } },
       },
     });
 
@@ -67,14 +70,14 @@ export async function POST(request: Request) {
       entityId: closedShift.id,
       summary:
         difference < 0
-          ? `Cerró caja con faltante de ₡${Math.abs(difference)} (esperado ₡${expectedCash}, contado ₡${countedCash})`
+          ? `Cerró ${closedShift.registerLabel} (abierta por ${openShift.user.name}) con faltante de ₡${Math.abs(difference)} (esperado ₡${expectedCash}, contado ₡${countedCash})`
           : difference > 0
-          ? `Cerró caja con sobrante de ₡${difference} (esperado ₡${expectedCash}, contado ₡${countedCash})`
-          : `Cerró caja cuadrado exacto (₡${countedCash})`,
+            ? `Cerró ${closedShift.registerLabel} (abierta por ${openShift.user.name}) con sobrante de ₡${difference} (esperado ₡${expectedCash}, contado ₡${countedCash})`
+            : `Cerró ${closedShift.registerLabel} (abierta por ${openShift.user.name}) cuadrado exacto (₡${countedCash})`,
       severity: difference < -500 ? "ALERT" : difference !== 0 ? "WARN" : "INFO",
       amountCrc: difference,
-      before: { expectedCash },
-      after: { countedCash, difference },
+      before: { expectedCash, openedBy: openShift.user.name },
+      after: { countedCash, difference, closedBy: session.name },
     });
 
     return NextResponse.json({ closedShift, summary });

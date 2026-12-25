@@ -34,13 +34,17 @@ export async function POST(request: Request) {
       );
     }
 
+    const amount = round2(parsed.data.amount);
+
     await prisma.cashMovement.create({
       data: {
         tenantId: session.tenantId,
         sessionId: openShift.id,
         userId: session.userId,
         type: parsed.data.type,
-        amount: round2(parsed.data.amount),
+        category: "MANUAL",
+        methodCode: "01",
+        amount,
         reason: parsed.data.reason,
       },
     });
@@ -53,12 +57,13 @@ export async function POST(request: Request) {
       action: "CASH_MOVEMENT",
       entityType: "CASH",
       entityId: openShift.id,
-      summary: `${parsed.data.type === "OUT" ? "Retiro de efectivo" : "Ingreso manual a caja"} de ₡${round2(parsed.data.amount)}: ${parsed.data.reason}`,
+      summary: `${parsed.data.type === "OUT" ? "Retiro de efectivo" : "Ingreso autorizado"} de ₡${amount}: ${parsed.data.reason}`,
       severity: parsed.data.type === "OUT" ? "WARN" : "INFO",
-      amountCrc: round2(parsed.data.amount),
+      amountCrc: amount,
       after: {
         type: parsed.data.type,
-        amount: round2(parsed.data.amount),
+        category: "MANUAL",
+        amount,
         reason: parsed.data.reason,
       },
     });

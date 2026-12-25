@@ -31,6 +31,7 @@ import { ID_TYPES_CR, PAYMENT_METHODS_CR } from "@/lib/constants";
 import { ReceiptModal } from "@/components/ReceiptModal";
 import { StoreBadge } from "@/components/StoreBadge";
 import { LockChip, usePlanGate } from "@/components/PlanGateProvider";
+import { canRole } from "@/lib/rbac";
 import type {
   CategoryDTO,
   ProductDTO,
@@ -62,7 +63,8 @@ interface PaymentLine {
 }
 
 export default function PosPage() {
-  const { hasFeature, requestUpgrade } = usePlanGate();
+  const { hasFeature, requestUpgrade, userRole } = usePlanGate();
+  const canOpenShift = canRole(userRole, "CASH_REGISTER_OPEN");
   const canMixedCurrency = hasFeature("MIXED_MULTI_CURRENCY");
   const canCustomerView = hasFeature("CUSTOMER_EXPERIENCE");
   const canCreditLayaway = hasFeature("CREDIT_LAYAWAY");
@@ -117,7 +119,16 @@ export default function PosPage() {
 
   // Envío rápido de carrito a Fiado / Apartado
   const [creditModalOpen, setCreditModalOpen] = useState(false);
-  const [creditCustomers, setCreditCustomers] = useState<Array<{ id: string; name: string; creditLimit: number }>>([]);
+  const [creditCustomers, setCreditCustomers] = useState<
+    Array<{
+      id: string;
+      name: string;
+      creditLimit: number;
+      availableCredit?: number;
+      creditEnabled?: boolean;
+      creditSuspendedReason?: string;
+    }>
+  >([]);
   const [creditCustomerId, setCreditCustomerId] = useState("");
   const [creditType, setCreditType] = useState<"FIADO" | "APARTADO">("FIADO");
   const [creditInitial, setCreditInitial] = useState("0");
@@ -714,29 +725,38 @@ export default function PosPage() {
                   La caja está cerrada actualmente
                 </h2>
                 <p className="text-xs text-amber-800">
-                  Indica el fondo inicial en colones para abrir el turno y comenzar a facturar.
+                  {canOpenShift
+                    ? "Indica el fondo inicial en colones para abrir el turno y comenzar a facturar."
+                    : "Tu rol de Cajero no permite abrir la caja. Solicita a un Supervisor o Administrador que realice la apertura del turno."}
                 </p>
               </div>
             </div>
-            <form onSubmit={handleQuickOpenShift} className="flex items-center gap-2">
-              <input
-                type="number"
-                min={0}
-                step="100"
-                value={openingFloat}
-                onChange={(e) => setOpeningFloat(e.target.value)}
-                className="w-32 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none"
-                placeholder="50000"
-              />
-              <button
-                type="submit"
-                disabled={openingShiftLoading}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
-              >
-                {openingShiftLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>Abrir Caja</span>
-              </button>
-            </form>
+            {canOpenShift ? (
+              <form onSubmit={handleQuickOpenShift} className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step="100"
+                  value={openingFloat}
+                  onChange={(e) => setOpeningFloat(e.target.value)}
+                  className="w-32 rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none"
+                  placeholder="50000"
+                />
+                <button
+                  type="submit"
+                  disabled={openingShiftLoading}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {openingShiftLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>Abrir Caja</span>
+                </button>
+              </form>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white/80 px-3 py-2 text-xs font-bold text-amber-900">
+                <ShieldAlert className="h-4 w-4" />
+                <span>Requiere Supervisor</span>
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -1749,11 +1769,17 @@ export default function PosPage() {
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
             >
               <option value="">Selecciona un cliente...</option>
-              {creditCustomers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} (Límite: {formatCRC(c.creditLimit)})
-                </option>
-              ))}
+              {creditCustomers.map((c) => {
+                const suspended = creditType === "FIADO" && c.creditEnabled === false;
+                return (
+                  <option key={c.id} value={c.id} disabled={suspended}>
+                    {c.name} —{" "}
+                    {suspended
+                      ? "CRÉDITO SUSPENDIDO"
+                      : `Disponible: ${formatCRC(c.availableCredit ?? c.creditLimit)}`}
+                  </option>
+                );
+              })}
             </select>
             <div className="grid grid-cols-2 gap-2">
               <button

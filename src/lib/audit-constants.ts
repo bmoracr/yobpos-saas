@@ -6,6 +6,7 @@ export type AuditAction =
   | "CREDIT_NOTE_FULL"
   | "CREDIT_NOTE_PARTIAL"
   | "CASH_MOVEMENT"
+  | "CASH_OPEN"
   | "CASH_CLOSE"
   | "SALE_DISCOUNT"
   | "USER_CREATED"
@@ -13,6 +14,8 @@ export type AuditAction =
   | "SETTINGS_UPDATED"
   | "CREDIT_ACCOUNT_CREATED"
   | "CREDIT_PAYMENT"
+  | "CREDIT_SETTLEMENT"
+  | "CUSTOMER_CREDIT_UPDATED"
   | "PURCHASE_RECORDED"
   | "PIN_SWITCH";
 
@@ -26,6 +29,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   CREDIT_NOTE_FULL: "Nota de Crédito total",
   CREDIT_NOTE_PARTIAL: "Devolución parcial (NC)",
   CASH_MOVEMENT: "Movimiento manual de caja",
+  CASH_OPEN: "Apertura de caja",
   CASH_CLOSE: "Cierre de turno / corte",
   SALE_DISCOUNT: "Descuento aplicado en caja",
   USER_CREATED: "Creación de usuario",
@@ -33,6 +37,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SETTINGS_UPDATED: "Cambio en configuración",
   CREDIT_ACCOUNT_CREATED: "Nuevo fiado / apartado",
   CREDIT_PAYMENT: "Abono a fiado / apartado",
+  CREDIT_SETTLEMENT: "Cancelación de fiado / apartado",
+  CUSTOMER_CREDIT_UPDATED: "Actualización de crédito de cliente",
   PURCHASE_RECORDED: "Compra XML registrada",
   PIN_SWITCH: "Cambio rápido por PIN",
 };

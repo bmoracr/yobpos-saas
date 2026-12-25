@@ -12,8 +12,9 @@ import {
   Loader2,
   FolderPlus,
   Barcode,
+  History,
 } from "lucide-react";
-import { formatCRC } from "@/lib/format";
+import { formatCRC, formatDateCR } from "@/lib/format";
 import { IVA_RATES_CR, UNITS_OF_MEASURE_CR } from "@/lib/constants";
 import { CabysPicker } from "@/components/CabysPicker";
 import { LockChip, usePlanGate } from "@/components/PlanGateProvider";
@@ -74,6 +75,47 @@ export default function ProductosPage() {
   const [stockType, setStockType] = useState<"RESTOCK" | "LOSS" | "INTERNAL_USE" | "ADJUSTMENT">("RESTOCK");
   const [stockDelta, setStockDelta] = useState("5");
   const [stockNote, setStockNote] = useState("Ingreso de mercadería");
+
+  // Tab Movimientos / Kardex
+  const [activeTab, setActiveTab] = useState<"catalog" | "movements">("catalog");
+  const [movements, setMovements] = useState<
+    Array<{
+      id: string;
+      type: string;
+      referenceType: string;
+      referenceId: string;
+      quantityDelta: number;
+      note: string;
+      createdAt: string;
+      product: { name: string; sku: string; unitOfMeasure: string };
+      variant: { size: string; color: string } | null;
+      user: { name: string };
+      customer: { id: string; name: string } | null;
+    }>
+  >([]);
+  const [movTypeFilter, setMovTypeFilter] = useState("ALL");
+  const [movQuery, setMovQuery] = useState("");
+  const [loadingMovements, setLoadingMovements] = useState(false);
+
+  const loadMovements = useCallback(async () => {
+    setLoadingMovements(true);
+    try {
+      const params = new URLSearchParams();
+      if (movTypeFilter && movTypeFilter !== "ALL") params.set("type", movTypeFilter);
+      if (movQuery.trim()) params.set("q", movQuery.trim());
+      const res = await fetch(`/api/inventory-movements?${params.toString()}`);
+      const data = await res.json();
+      setMovements(data.movements || []);
+    } finally {
+      setLoadingMovements(false);
+    }
+  }, [movTypeFilter, movQuery]);
+
+  useEffect(() => {
+    if (activeTab === "movements") {
+      void loadMovements();
+    }
+  }, [activeTab, loadMovements]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -311,6 +353,31 @@ export default function ProductosPage() {
         </div>
       </div>
 
+      {/* Tabs Catálogo / Movimientos */}
+      <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab("catalog")}
+          className={`rounded-lg px-4 py-1.5 text-xs font-bold cursor-pointer ${
+            activeTab === "catalog" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+          }`}
+        >
+          Catálogo ({products.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("movements")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-bold cursor-pointer ${
+            activeTab === "movements" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+          }`}
+        >
+          <History className="h-3.5 w-3.5" />
+          <span>Movimientos / Kardex</span>
+        </button>
+      </div>
+
+      {activeTab === "catalog" ? (
+        <>
       {/* Filtros */}
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -480,6 +547,117 @@ export default function ProductosPage() {
           </table>
         </div>
       </div>
+        </>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={movQuery}
+                onChange={(e) => setMovQuery(e.target.value)}
+                placeholder="Buscar producto, SKU, cliente o responsable..."
+                className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <select
+              value={movTypeFilter}
+              onChange={(e) => setMovTypeFilter(e.target.value)}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+            >
+              <option value="ALL">Todos los movimientos</option>
+              <option value="SALE">Salida por venta</option>
+              <option value="CREDIT_SALE">Salida por fiado</option>
+              <option value="LAYAWAY">Salida por apartado</option>
+              <option value="RETURN">Devolución / NC</option>
+              <option value="RESTOCK">Ingreso / Compra</option>
+              <option value="ADJUSTMENT">Ajuste manual</option>
+              <option value="LOSS">Merma / Dañado</option>
+              <option value="INTERNAL_USE">Consumo interno</option>
+            </select>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Fecha</th>
+                    <th className="px-4 py-3">Tipo de operación</th>
+                    <th className="px-4 py-3">Producto</th>
+                    <th className="px-4 py-3 text-right">Cantidad</th>
+                    <th className="px-4 py-3">Cliente</th>
+                    <th className="px-4 py-3">Responsable</th>
+                    <th className="px-4 py-3">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loadingMovements ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-500">
+                        <Loader2 className="mx-auto h-5 w-5 animate-spin text-emerald-600" />
+                      </td>
+                    </tr>
+                  ) : movements.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-400">
+                        No hay movimientos registrados con este filtro.
+                      </td>
+                    </tr>
+                  ) : (
+                    movements.map((m) => {
+                      const meta: Record<string, { label: string; cls: string }> = {
+                        SALE: { label: "Salida por venta", cls: "bg-slate-100 text-slate-800" },
+                        CREDIT_SALE: { label: "Salida por fiado", cls: "bg-sky-100 text-sky-800" },
+                        LAYAWAY: { label: "Salida por apartado", cls: "bg-indigo-100 text-indigo-800" },
+                        RETURN: { label: "Devolución / NC", cls: "bg-emerald-100 text-emerald-800" },
+                        RESTOCK: { label: "Ingreso / Compra", cls: "bg-teal-100 text-teal-800" },
+                        ADJUSTMENT: { label: "Ajuste", cls: "bg-amber-100 text-amber-800" },
+                        LOSS: { label: "Merma / Dañado", cls: "bg-red-100 text-red-700" },
+                        INTERNAL_USE: { label: "Consumo interno", cls: "bg-orange-100 text-orange-800" },
+                      };
+                      const badge = meta[m.type] || { label: m.type, cls: "bg-slate-100 text-slate-700" };
+                      return (
+                        <tr key={m.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3 whitespace-nowrap text-slate-500">
+                            {formatDateCR(m.createdAt)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-bold text-slate-900">{m.product.name}</p>
+                            <p className="text-[11px] text-slate-400">
+                              {m.product.sku}
+                              {m.variant ? ` · ${m.variant.size} / ${m.variant.color}` : ""}
+                            </p>
+                          </td>
+                          <td
+                            className={`px-4 py-3 text-right font-extrabold ${
+                              m.quantityDelta >= 0 ? "text-emerald-700" : "text-red-700"
+                            }`}
+                          >
+                            {m.quantityDelta > 0 ? "+" : ""}
+                            {m.quantityDelta} {m.product.unitOfMeasure}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">
+                            {m.customer?.name || "—"}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">{m.user.name}</td>
+                          <td className="px-4 py-3 text-slate-500">{m.note || "—"}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Nueva Categoría */}
       {catModalOpen && (

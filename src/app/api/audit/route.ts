@@ -21,7 +21,7 @@ function csvCell(val: unknown): string {
 
 export async function GET(request: Request) {
   try {
-    const session = await requireSession(["OWNER"]);
+    const session = await requireSession(["OWNER", "MANAGER"]);
     const denied = assertPlanFeature(session, "FRAUD_AUDIT");
     if (denied) return denied;
 

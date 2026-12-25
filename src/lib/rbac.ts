@@ -11,10 +11,14 @@ export type AssignableRole = "MANAGER" | "INVENTORY" | "CASHIER" | "ACCOUNTANT";
 export type Permission =
   | "POS_OPERATE"
   | "CASH_REGISTER_OPERATE"
+  | "CASH_REGISTER_OPEN"
+  | "CASH_REGISTER_CLOSE"
+  | "CASH_CUTS_VIEW"
   | "SALES_VIEW"
   | "CREDIT_NOTES_ISSUE"
   | "SALES_EXPORT_CSV"
   | "CUSTOMERS_OPERATE"
+  | "CREDIT_ADMIN"
   | "PURCHASES_VIEW"
   | "PURCHASES_MANAGE"
   | "DASHBOARD_VIEW"
@@ -59,7 +63,7 @@ export const ROLE_META: Record<AppRole, RoleMeta> = {
     label: "Supervisor",
     shortLabel: "Supervisor",
     description:
-      "Supervisión operativa: métricas, devoluciones y Notas de Crédito, productos, inventario y equipo (sin integraciones ni suscripción).",
+      "Supervisión operativa: apertura y cierre de cajas, cortes históricos, auditoría, crédito de clientes, devoluciones, productos y equipo.",
     badgeClass: "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/30",
     defaultPath: "/app/dashboard",
   },
@@ -77,7 +81,7 @@ export const ROLE_META: Record<AppRole, RoleMeta> = {
     label: "Cajero",
     shortLabel: "Cajero",
     description:
-      "Operación de mostrador: Caja POS, apertura y corte de caja, clientes/fiado y consulta de ventas.",
+      "Operación de mostrador: Caja POS, movimientos operativos, cobro de abonos a clientes y consulta de ventas (sin apertura/cierre ni cortes).",
     badgeClass: "bg-slate-700 text-slate-200 ring-1 ring-slate-600",
     defaultPath: "/app/pos",
   },
@@ -96,10 +100,14 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
   SUPER_ADMIN: [
     "POS_OPERATE",
     "CASH_REGISTER_OPERATE",
+    "CASH_REGISTER_OPEN",
+    "CASH_REGISTER_CLOSE",
+    "CASH_CUTS_VIEW",
     "SALES_VIEW",
     "CREDIT_NOTES_ISSUE",
     "SALES_EXPORT_CSV",
     "CUSTOMERS_OPERATE",
+    "CREDIT_ADMIN",
     "PURCHASES_VIEW",
     "PURCHASES_MANAGE",
     "DASHBOARD_VIEW",
@@ -115,10 +123,14 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
   OWNER: [
     "POS_OPERATE",
     "CASH_REGISTER_OPERATE",
+    "CASH_REGISTER_OPEN",
+    "CASH_REGISTER_CLOSE",
+    "CASH_CUTS_VIEW",
     "SALES_VIEW",
     "CREDIT_NOTES_ISSUE",
     "SALES_EXPORT_CSV",
     "CUSTOMERS_OPERATE",
+    "CREDIT_ADMIN",
     "PURCHASES_VIEW",
     "PURCHASES_MANAGE",
     "DASHBOARD_VIEW",
@@ -134,14 +146,19 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
   MANAGER: [
     "POS_OPERATE",
     "CASH_REGISTER_OPERATE",
+    "CASH_REGISTER_OPEN",
+    "CASH_REGISTER_CLOSE",
+    "CASH_CUTS_VIEW",
     "SALES_VIEW",
     "CREDIT_NOTES_ISSUE",
     "SALES_EXPORT_CSV",
     "CUSTOMERS_OPERATE",
+    "CREDIT_ADMIN",
     "PURCHASES_VIEW",
     "PURCHASES_MANAGE",
     "DASHBOARD_VIEW",
     "REPORTS_VIEW",
+    "AUDIT_VIEW",
     "PRODUCTS_MANAGE",
     "STOCK_REPLENISH",
     "USERS_MANAGE",
@@ -204,6 +221,9 @@ export function canAccessRoute(
   if (matchesPrefix(pathname, "/app/caja")) {
     return canRole(normalized, "CASH_REGISTER_OPERATE");
   }
+  if (matchesPrefix(pathname, "/app/cortes")) {
+    return canRole(normalized, "CASH_CUTS_VIEW");
+  }
   if (matchesPrefix(pathname, "/app/ventas")) {
     return canRole(normalized, "SALES_VIEW");
   }
@@ -257,13 +277,16 @@ export function getRouteRequiredRoleHint(pathname: string): string {
     return "Los Reportes Financieros (P&L e IVA D-104) están disponibles para el Dueño del Negocio y Supervisor.";
   }
   if (matchesPrefix(pathname, "/app/auditoria")) {
-    return "La Auditoría Antifraude minuciosa por usuario está reservada exclusivamente para el Dueño del Negocio.";
+    return "La Auditoría Antifraude y revisión de movimientos está reservada para el Dueño del Negocio y Supervisor.";
+  }
+  if (matchesPrefix(pathname, "/app/cortes")) {
+    return "El módulo administrativo de Cortes de Caja e historial cerrado es exclusivo de Supervisor y Dueño del Negocio.";
   }
   if (matchesPrefix(pathname, "/app/productos")) {
     return "El mantenimiento de productos y reabastecimiento está habilitado para Dueño, Supervisor y Encargado de Inventario.";
   }
   if (matchesPrefix(pathname, "/app/pos") || matchesPrefix(pathname, "/app/caja")) {
-    return "La operación de Caja POS y Corte de Caja está asignada a Cajero, Supervisor y Dueño del Negocio.";
+    return "La operación de Caja POS y Caja Operativa está asignada a Cajero, Supervisor y Dueño del Negocio.";
   }
   if (matchesPrefix(pathname, "/app/ventas")) {
     return "El historial de ventas está disponible para Cajero, Supervisor, Contador y Dueño del Negocio.";

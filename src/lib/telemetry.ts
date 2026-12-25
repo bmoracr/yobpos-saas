@@ -5,6 +5,7 @@ export const CORE_MODULES = [
   "productos",
   "ventas",
   "caja",
+  "cortes",
   "integraciones",
   "dashboard",
   "suscripcion",
@@ -25,6 +26,7 @@ export function resolveModuleFromPath(path: string): string {
   if (clean.startsWith("/app/productos")) return "productos";
   if (clean.startsWith("/app/ventas")) return "ventas";
   if (clean.startsWith("/app/caja")) return "caja";
+  if (clean.startsWith("/app/cortes")) return "cortes";
   if (clean.startsWith("/app/integraciones")) return "integraciones";
   if (clean.startsWith("/app/suscripcion")) return "suscripcion";
   if (clean.startsWith("/app/configuracion")) return "configuracion";
