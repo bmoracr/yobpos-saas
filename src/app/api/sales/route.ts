@@ -188,11 +188,18 @@ export async function POST(request: Request) {
     }
 
     const openShift = await prisma.cashRegisterSession.findFirst({
-      where: { tenantId: session.tenantId, status: "OPEN" },
+      where: {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        status: "OPEN",
+      },
     });
     if (!openShift) {
       return NextResponse.json(
-        { error: "No hay una caja abierta. Abra un turno de caja antes de cobrar." },
+        {
+          error:
+            "No tienes una caja abierta asignada a tu usuario. Solicita apertura de tu caja antes de cobrar.",
+        },
         { status: 400 }
       );
     }

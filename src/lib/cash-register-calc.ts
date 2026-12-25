@@ -6,6 +6,7 @@ export async function getCashSessionSummary(sessionId: string, tenantId: string)
     where: { id: sessionId, tenantId },
     include: {
       user: { select: { id: true, name: true, email: true, role: true } },
+      openedBy: { select: { id: true, name: true, email: true, role: true } },
       closedBy: { select: { id: true, name: true, email: true, role: true } },
       movements: {
         include: {
@@ -148,7 +149,8 @@ export async function getCashSessionSummary(sessionId: string, tenantId: string)
     difference: session.difference,
     notes: session.notes,
     user: session.user,
-    openedBy: session.user,
+    responsibleUser: session.user,
+    openedBy: session.openedBy ?? session.user,
     closedBy: session.closedBy,
     movements: session.movements,
     creditPayments: session.creditPayments,

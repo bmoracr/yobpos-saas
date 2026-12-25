@@ -90,8 +90,9 @@ model User {
   createdAt    DateTime @default(now())
 
   tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  cashSessions       CashRegisterSession[] @relation("CashSessionOpenedBy")
-  closedCashSessions CashRegisterSession[] @relation("CashSessionClosedBy")
+  cashSessions           CashRegisterSession[] @relation("CashSessionOwner")
+  authorizedCashSessions CashRegisterSession[] @relation("CashSessionOpenedBy")
+  closedCashSessions     CashRegisterSession[] @relation("CashSessionClosedBy")
   cashMovements      CashMovement[]
   sales              Sale[]
   creditNotes        CreditNote[]
@@ -176,6 +177,7 @@ model CashRegisterSession {
   id             String    @id @default(cuid())
   tenantId       String
   userId         String
+  openedByUserId String?
   closedByUserId String?
   registerLabel  String    @default("Caja Principal")
   branchCode     String    @default("001")
@@ -189,13 +191,15 @@ model CashRegisterSession {
   closedAt       DateTime?
 
   tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user           User            @relation("CashSessionOpenedBy", fields: [userId], references: [id])
+  user           User            @relation("CashSessionOwner", fields: [userId], references: [id])
+  openedBy       User?           @relation("CashSessionOpenedBy", fields: [openedByUserId], references: [id], onDelete: SetNull)
   closedBy       User?           @relation("CashSessionClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
   movements      CashMovement[]
   sales          Sale[]
   creditPayments CreditPayment[]
 
   @@index([tenantId, status])
+  @@index([tenantId, userId, status])
   @@index([tenantId, openedAt])
 }
 

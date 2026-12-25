@@ -35,7 +35,11 @@ export async function POST(
     }
 
     const openShift = await prisma.cashRegisterSession.findFirst({
-      where: { tenantId: session.tenantId, status: "OPEN" },
+      where: {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        status: "OPEN",
+      },
       select: { id: true, registerLabel: true },
       orderBy: { openedAt: "desc" },
     });
@@ -43,7 +47,7 @@ export async function POST(
       return NextResponse.json(
         {
           error:
-            "Debe haber una caja abierta para registrar abonos o cancelaciones de clientes.",
+            "No tienes una caja abierta asignada a tu usuario. Para cobrar abonos o cancelaciones, un Supervisor debe abrir tu caja primero.",
         },
         { status: 400 }
       );

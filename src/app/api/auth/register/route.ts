@@ -178,6 +178,9 @@ export async function POST(request: Request) {
           data: {
             tenantId: tenant.id,
             userId: user.id,
+            openedByUserId: user.id,
+            registerLabel: "Caja Principal",
+            branchCode: tenant.branchCode || "001",
             status: "OPEN",
             openingAmount: 0,
             notes: "Apertura automática inicial",

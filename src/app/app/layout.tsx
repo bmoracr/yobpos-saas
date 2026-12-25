@@ -14,7 +14,11 @@ export default async function AuthenticatedAppLayout({
   }
 
   const openShift = await prisma.cashRegisterSession.findFirst({
-    where: { tenantId: session.tenantId, status: "OPEN" },
+    where: {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      status: "OPEN",
+    },
     select: { id: true },
   });
 

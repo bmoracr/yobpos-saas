@@ -73,8 +73,8 @@ const NAV_ITEMS = [
   { href: "/app/ventas", label: "Ventas y Facturas", icon: Receipt },
   { href: "/app/clientes", label: "Clientes y Fiado", icon: BookUser },
   { href: "/app/compras", label: "Compras XML", icon: FileUp },
-  { href: "/app/caja", label: "Caja Operativa", icon: Landmark },
-  { href: "/app/cortes", label: "Cortes de Caja", icon: ClipboardCheck },
+  { href: "/app/caja", label: "Mi Caja", icon: Landmark },
+  { href: "/app/cortes", label: "Cajas y Cortes", icon: ClipboardCheck },
   { href: "/app/reportes", label: "Reportes (P&L / IVA)", icon: FileSpreadsheet },
   { href: "/app/auditoria", label: "Auditoría Antifraude", icon: ShieldCheck },
   { href: "/app/integraciones", label: "Integraciones", icon: Plug },
@@ -353,12 +353,12 @@ export function AppShell({
                   {hasOpenShift ? (
                     <>
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Caja Abierta</span>
+                      <span>Mi Caja Abierta</span>
                     </>
                   ) : (
                     <>
                       <AlertTriangle className="h-3.5 w-3.5" />
-                      <span>Caja Cerrada</span>
+                      <span>Sin Caja Abierta</span>
                     </>
                   )}
                 </Link>

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { apiErrorResponse, requireSession } from "@/lib/auth";
+import { canRole } from "@/lib/rbac";
 import { round2 } from "@/lib/format";
 import { getCashSessionSummary } from "@/lib/cash-register-calc";
 
@@ -26,7 +27,11 @@ export async function GET(request: Request) {
       where.status = status;
     }
     if (userId) {
-      where.OR = [{ userId }, { closedByUserId: userId }];
+      where.OR = [
+        { userId },
+        { openedByUserId: userId },
+        { closedByUserId: userId },
+      ];
     }
     if (registerLabel) {
       where.registerLabel = registerLabel;
@@ -49,17 +54,22 @@ export async function GET(request: Request) {
       }
     }
 
-    const [sessions, users, allMeta] = await Promise.all([
+    const [sessions, allUsers, openSessions, allMeta] = await Promise.all([
       prisma.cashRegisterSession.findMany({
         where,
         select: { id: true },
         orderBy: [{ status: "asc" }, { openedAt: "desc" }],
-        take: 120,
+        take: 150,
       }),
       prisma.user.findMany({
-        where: { tenantId: session.tenantId },
-        select: { id: true, name: true, role: true },
-        orderBy: { name: "asc" },
+        where: { tenantId: session.tenantId, isActive: true },
+        select: { id: true, name: true, email: true, role: true },
+        orderBy: [{ role: "asc" }, { name: "asc" }],
+      }),
+      prisma.cashRegisterSession.findMany({
+        where: { tenantId: session.tenantId, status: "OPEN" },
+        select: { id: true, userId: true },
+        orderBy: { openedAt: "desc" },
       }),
       prisma.cashRegisterSession.findMany({
         where: { tenantId: session.tenantId },
@@ -68,18 +78,30 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    const summaries = (
-      await Promise.all(
+    const [summaries, openSummaries] = await Promise.all([
+      Promise.all(
         sessions.map((s) => getCashSessionSummary(s.id, session.tenantId))
-      )
-    ).filter((s): s is NonNullable<typeof s> => Boolean(s));
+      ),
+      Promise.all(
+        openSessions.map((s) => getCashSessionSummary(s.id, session.tenantId))
+      ),
+    ]);
+
+    const cleanSummaries = summaries.filter(
+      (s): s is NonNullable<typeof s> => Boolean(s)
+    );
+    const openByUser = new Map<string, NonNullable<(typeof openSummaries)[number]>>();
+    for (const os of openSummaries) {
+      if (os) openByUser.set(os.responsibleUser.id, os);
+    }
 
     if (format === "csv") {
       const headers = [
         "Estado",
         "Caja",
         "Sucursal",
-        "Abrio",
+        "Responsable",
+        "AutorizoApertura",
         "FechaApertura",
         "Cerro",
         "FechaCierre",
@@ -97,10 +119,11 @@ export async function GET(request: Request) {
         "EfectivoContado",
         "Diferencia",
       ];
-      const rows = summaries.map((c) => [
+      const rows = cleanSummaries.map((c) => [
         c.status === "OPEN" ? "ABIERTA" : "CERRADA",
         c.registerLabel,
         c.branchCode,
+        c.responsibleUser.name,
         c.openedBy.name,
         c.openedAt.toISOString(),
         c.closedBy?.name || "",
@@ -141,7 +164,7 @@ export async function GET(request: Request) {
     let totalManualOut = 0;
     let totalDifference = 0;
 
-    for (const c of summaries) {
+    for (const c of cleanSummaries) {
       if (c.status === "OPEN") openCount += 1;
       else closedCount += 1;
       totalSales = round2(totalSales + c.metrics.totalGrossSales);
@@ -156,6 +179,30 @@ export async function GET(request: Request) {
       }
     }
 
+    const operatorRoster = allUsers
+      .filter((u) => canRole(u.role, "CASH_REGISTER_OPERATE"))
+      .map((u) => {
+        const openShift = openByUser.get(u.id) || null;
+        return {
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          hasOpenShift: Boolean(openShift),
+          openShift: openShift
+            ? {
+                id: openShift.id,
+                registerLabel: openShift.registerLabel,
+                branchCode: openShift.branchCode,
+                openingAmount: openShift.openingAmount,
+                openedAt: openShift.openedAt,
+                openedBy: openShift.openedBy,
+                metrics: openShift.metrics,
+              }
+            : null,
+        };
+      });
+
     const registers = Array.from(
       new Set(allMeta.map((m) => m.registerLabel).filter(Boolean))
     ).sort();
@@ -164,7 +211,7 @@ export async function GET(request: Request) {
     ).sort();
 
     return NextResponse.json({
-      cuts: summaries.map((c) => ({
+      cuts: cleanSummaries.map((c) => ({
         id: c.id,
         status: c.status,
         registerLabel: c.registerLabel,
@@ -175,13 +222,17 @@ export async function GET(request: Request) {
         countedCash: c.countedCash,
         difference: c.difference,
         notes: c.notes,
+        responsibleUser: c.responsibleUser,
         openedBy: c.openedBy,
         closedBy: c.closedBy,
         metrics: c.metrics,
       })),
+      operatorRoster,
       totals: {
         openCount,
         closedCount,
+        rosterOpenCount: operatorRoster.filter((o) => o.hasOpenShift).length,
+        rosterPendingCount: operatorRoster.filter((o) => !o.hasOpenShift).length,
         totalSales,
         totalCreditPayments,
         totalCreditSettlements,
@@ -190,7 +241,7 @@ export async function GET(request: Request) {
         totalDifference,
       },
       filters: {
-        users,
+        users: allUsers.map((u) => ({ id: u.id, name: u.name, role: u.role })),
         registers,
         branches,
       },

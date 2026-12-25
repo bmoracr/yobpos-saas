@@ -265,7 +265,11 @@ export async function POST(request: Request) {
     let openShift: { id: string; registerLabel: string } | null = null;
     if (initialPayment > 0) {
       openShift = await prisma.cashRegisterSession.findFirst({
-        where: { tenantId: session.tenantId, status: "OPEN" },
+        where: {
+          tenantId: session.tenantId,
+          userId: session.userId,
+          status: "OPEN",
+        },
         select: { id: true, registerLabel: true },
         orderBy: { openedAt: "desc" },
       });
@@ -273,7 +277,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Debe haber una caja abierta para registrar una prima o abono inicial. Solicita apertura de caja a un Supervisor o registra el fiado con prima ₡0.",
+              "No tienes una caja abierta asignada a tu usuario para recibir la prima o abono inicial. Solicita apertura de tu caja o registra el fiado con prima ₡0.",
           },
           { status: 400 }
         );

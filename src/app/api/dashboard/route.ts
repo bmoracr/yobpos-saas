@@ -14,7 +14,7 @@ export async function GET() {
     );
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    const [sales30d, openShiftRow, products, totalSalesCount] = await Promise.all([
+    const [sales30d, ownOpenShift, anyOpenShift, openShiftsCount, products, totalSalesCount] = await Promise.all([
       prisma.sale.findMany({
         where: {
           tenantId: session.tenantId,
@@ -28,6 +28,17 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
       }),
       prisma.cashRegisterSession.findFirst({
+        where: {
+          tenantId: session.tenantId,
+          userId: session.userId,
+          status: "OPEN",
+        },
+      }),
+      prisma.cashRegisterSession.findFirst({
+        where: { tenantId: session.tenantId, status: "OPEN" },
+        orderBy: { openedAt: "desc" },
+      }),
+      prisma.cashRegisterSession.count({
         where: { tenantId: session.tenantId, status: "OPEN" },
       }),
       prisma.product.findMany({
@@ -38,6 +49,7 @@ export async function GET() {
         where: { tenantId: session.tenantId },
       }),
     ]);
+    const openShiftRow = ownOpenShift ?? anyOpenShift;
 
     let todayTotal = 0;
     let todayCount = 0;
@@ -187,6 +199,7 @@ export async function GET() {
       topProducts,
       lowStockItems: lowStockItems.slice(0, 12),
       activeShift,
+      openShiftsCount,
       onboarding,
     });
   } catch (error) {

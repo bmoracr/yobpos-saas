@@ -8,19 +8,33 @@ import { getCashSessionSummary } from "@/lib/cash-register-calc";
 import { recordAuditLog } from "@/lib/audit";
 
 const openRegisterSchema = z.object({
+  targetUserId: z.string().trim().min(1).optional(),
   openingAmount: z.number().min(0, "El fondo inicial no puede ser negativo."),
-  registerLabel: z.string().trim().min(1).max(60).optional().default("Caja Principal"),
+  registerLabel: z.string().trim().min(1).max(60).optional(),
   notes: z.string().trim().optional().default(""),
 });
 
 export async function GET() {
   try {
     const session = await requireSession(["OWNER", "MANAGER", "CASHIER"]);
+    const canViewCuts = canRole(session.role, "CASH_CUTS_VIEW");
 
-    const openRecord = await prisma.cashRegisterSession.findFirst({
-      where: { tenantId: session.tenantId, status: "OPEN" },
-      orderBy: { openedAt: "desc" },
-    });
+    // Cada usuario ve y opera exclusivamente su propia sesión de caja activa.
+    const [openRecord, openShiftsCount] = await Promise.all([
+      prisma.cashRegisterSession.findFirst({
+        where: {
+          tenantId: session.tenantId,
+          userId: session.userId,
+          status: "OPEN",
+        },
+        orderBy: { openedAt: "desc" },
+      }),
+      canViewCuts
+        ? prisma.cashRegisterSession.count({
+            where: { tenantId: session.tenantId, status: "OPEN" },
+          })
+        : Promise.resolve(0),
+    ]);
 
     const activeShift = openRecord
       ? await getCashSessionSummary(openRecord.id, session.tenantId)
@@ -30,10 +44,11 @@ export async function GET() {
       activeShift,
       // El historial de cortes cerrados vive exclusivamente en /api/cash-cuts (Supervisor / Dueño).
       history: [],
+      openShiftsCount,
       permissions: {
         canOpen: canRole(session.role, "CASH_REGISTER_OPEN"),
         canClose: canRole(session.role, "CASH_REGISTER_CLOSE"),
-        canViewCuts: canRole(session.role, "CASH_CUTS_VIEW"),
+        canViewCuts,
       },
     });
   } catch (error) {
@@ -53,24 +68,64 @@ export async function POST(request: Request) {
       );
     }
 
-    const existingOpen = await prisma.cashRegisterSession.findFirst({
-      where: { tenantId: session.tenantId, status: "OPEN" },
+    const targetUserId = parsed.data.targetUserId || session.userId;
+    const targetUser = await prisma.user.findFirst({
+      where: {
+        id: targetUserId,
+        tenantId: session.tenantId,
+        isActive: true,
+      },
+      select: { id: true, name: true, role: true },
     });
+
+    if (!targetUser) {
+      return NextResponse.json(
+        { error: "Usuario responsable no encontrado o inactivo." },
+        { status: 404 }
+      );
+    }
+
+    if (!canRole(targetUser.role, "CASH_REGISTER_OPERATE")) {
+      return NextResponse.json(
+        {
+          error: `${targetUser.name} no tiene rol habilitado para operar cajas.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const existingOpen = await prisma.cashRegisterSession.findFirst({
+      where: {
+        tenantId: session.tenantId,
+        userId: targetUser.id,
+        status: "OPEN",
+      },
+      select: { id: true, registerLabel: true },
+    });
+
     if (existingOpen) {
       return NextResponse.json(
-        { error: "Ya existe un turno de caja abierto para este comercio." },
+        {
+          error: `${targetUser.name} ya tiene una caja abierta (${existingOpen.registerLabel}).`,
+        },
         { status: 409 }
       );
     }
 
+    const firstName = targetUser.name.split(" ")[0] || targetUser.name;
+    const registerLabel = parsed.data.registerLabel || `Caja de ${firstName}`;
+    const branchCode = session.tenant.branchCode || "001";
+    const openingAmount = round2(parsed.data.openingAmount);
+
     const created = await prisma.cashRegisterSession.create({
       data: {
         tenantId: session.tenantId,
-        userId: session.userId,
-        registerLabel: parsed.data.registerLabel || "Caja Principal",
-        branchCode: session.tenant.branchCode || "001",
+        userId: targetUser.id,
+        openedByUserId: session.userId,
+        registerLabel,
+        branchCode,
         status: "OPEN",
-        openingAmount: round2(parsed.data.openingAmount),
+        openingAmount,
         notes: parsed.data.notes,
       },
     });
@@ -83,19 +138,37 @@ export async function POST(request: Request) {
       action: "CASH_OPEN",
       entityType: "CASH",
       entityId: created.id,
-      summary: `Abrió ${created.registerLabel} (sucursal ${created.branchCode}) con fondo inicial de ₡${round2(parsed.data.openingAmount)}`,
+      summary:
+        targetUser.id === session.userId
+          ? `Abrió su propia caja (${registerLabel}, suc. ${branchCode}) con fondo inicial de ₡${openingAmount}`
+          : `Abrió ${registerLabel} (suc. ${branchCode}) asignada a ${targetUser.name} con fondo inicial de ₡${openingAmount}`,
       severity: "INFO",
-      amountCrc: round2(parsed.data.openingAmount),
+      amountCrc: openingAmount,
       after: {
-        registerLabel: created.registerLabel,
-        branchCode: created.branchCode,
-        openingAmount: round2(parsed.data.openingAmount),
+        responsibleUserId: targetUser.id,
+        responsibleUserName: targetUser.name,
+        openedByUserId: session.userId,
+        openedByName: session.name,
+        registerLabel,
+        branchCode,
+        openingAmount,
       },
     });
 
     const activeShift = await getCashSessionSummary(created.id, session.tenantId);
     return NextResponse.json({ activeShift }, { status: 201 });
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: string }).code === "P2002"
+    ) {
+      return NextResponse.json(
+        { error: "Este usuario ya tiene una caja abierta." },
+        { status: 409 }
+      );
+    }
     return apiErrorResponse(error);
   }
 }

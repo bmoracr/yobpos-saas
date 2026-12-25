@@ -41,7 +41,9 @@ interface ActiveShift {
   openingAmount: number;
   openedAt: string;
   notes: string;
-  user: { name: string };
+  user: { id?: string; name: string };
+  responsibleUser?: { id?: string; name: string; role?: string };
+  openedBy?: { id?: string; name: string; role?: string };
   movements: CashMovementItem[];
   metrics: {
     cashSales: number;
@@ -106,6 +108,7 @@ function CajaOperativaContent() {
   const canViewCuts = canRole(userRole, "CASH_CUTS_VIEW");
 
   const [activeShift, setActiveShift] = useState<ActiveShift | null>(null);
+  const [openShiftsCount, setOpenShiftsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -150,6 +153,7 @@ function CajaOperativaContent() {
       ]);
       const shift: ActiveShift | null = cashData.activeShift || null;
       setActiveShift(shift);
+      setOpenShiftsCount(cashData.openShiftsCount || 0);
       setCustomers(custData.customers || []);
       if (shift) {
         setCountedCash(String(shift.metrics.expectedCash));
@@ -332,6 +336,7 @@ function CajaOperativaContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          sessionId: activeShift?.id,
           countedCash: parseFloat(countedCash) || 0,
           notes: closeNotes.trim(),
         }),
@@ -367,9 +372,9 @@ function CajaOperativaContent() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Caja Operativa</h1>
+          <h1 className="text-xl font-bold text-slate-900">Mi Caja Operativa</h1>
           <p className="text-xs text-slate-500">
-            Operación diaria de gaveta, cobro de abonos y cancelaciones de fiados, y movimientos autorizados.
+            Tu sesión de caja individual: movimientos, cobro de abonos y cierre de turno independiente.
           </p>
         </div>
         {canViewCuts && (
@@ -378,7 +383,9 @@ function CajaOperativaContent() {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
             <ClipboardCheck className="h-4 w-4 text-emerald-600" />
-            <span>Ir a Cortes de Caja e Historial</span>
+            <span>
+              Cajas y Cortes{openShiftsCount > 0 ? ` (${openShiftsCount} abierta${openShiftsCount === 1 ? "" : "s"})` : ""}
+            </span>
           </Link>
         )}
       </div>
@@ -407,9 +414,13 @@ function CajaOperativaContent() {
                 <Unlock className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-slate-900">Abrir Turno de Caja</h2>
+                <h2 className="text-base font-bold text-slate-900">Abrir Mi Propia Caja</h2>
                 <p className="text-xs text-slate-500">
-                  Acción exclusiva de Supervisor / Administrador. Ingresa el fondo inicial para habilitar los cobros.
+                  No tienes una caja asignada a tu usuario. Ábrela aquí o asigna una caja a un cajero desde{" "}
+                  <Link href="/app/cortes" className="font-bold text-emerald-700 hover:underline">
+                    Cajas y Cortes
+                  </Link>
+                  .
                 </p>
               </div>
             </div>
@@ -497,7 +508,12 @@ function CajaOperativaContent() {
                       {activeShift.registerLabel} · Sucursal {activeShift.branchCode}
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Abierto el {formatDateCR(activeShift.openedAt)} por {activeShift.user.name}
+                      Responsable: <strong>{activeShift.responsibleUser?.name || activeShift.user.name}</strong>
+                      {activeShift.openedBy &&
+                        activeShift.openedBy.name !== (activeShift.responsibleUser?.name || activeShift.user.name) && (
+                          <> · Autorizó apertura: <strong>{activeShift.openedBy.name}</strong></>
+                        )}{" "}
+                      · {formatDateCR(activeShift.openedAt)}
                     </p>
                   </div>
                 </div>

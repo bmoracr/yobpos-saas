@@ -722,12 +722,12 @@ export default function PosPage() {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-amber-900">
-                  La caja está cerrada actualmente
+                  No tienes una caja abierta asignada
                 </h2>
                 <p className="text-xs text-amber-800">
                   {canOpenShift
-                    ? "Indica el fondo inicial en colones para abrir el turno y comenzar a facturar."
-                    : "Tu rol de Cajero no permite abrir la caja. Solicita a un Supervisor o Administrador que realice la apertura del turno."}
+                    ? "Puedes abrir tu propia caja aquí o asignar cajas independientes al equipo desde Cajas y Cortes."
+                    : "Tu usuario no tiene una caja abierta actualmente. Solicita a un Supervisor o Administrador que abra tu caja."}
                 </p>
               </div>
             </div>
