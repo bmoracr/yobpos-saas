@@ -7,6 +7,7 @@ import {
   setSessionCookie,
   verifyPassword,
 } from "@/lib/auth";
+import { GOOGLE_OAUTH_ONLY_PASSWORD_SENTINEL } from "@/lib/google-oauth";
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1).optional(),
@@ -45,6 +46,16 @@ export async function POST(request: Request) {
     if (!user || !user.isActive) {
       return NextResponse.json(
         { error: "Credenciales inválidas o usuario desactivado." },
+        { status: 401 }
+      );
+    }
+
+    if (user.passwordHash === GOOGLE_OAUTH_ONLY_PASSWORD_SENTINEL) {
+      return NextResponse.json(
+        {
+          error:
+            "Esta cuenta fue creada con Google (Gmail). Ingresa usando el botón 'Continuar con Google'.",
+        },
         { status: 401 }
       );
     }

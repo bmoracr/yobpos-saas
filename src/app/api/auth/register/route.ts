@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +8,11 @@ import {
   hashPassword,
   setSessionCookie,
 } from "@/lib/auth";
+import {
+  GOOGLE_OAUTH_ONLY_PASSWORD_SENTINEL,
+  GOOGLE_SIGNUP_COOKIE,
+  verifyGoogleSignupToken,
+} from "@/lib/google-oauth";
 import { getSaasPlan } from "@/lib/constants";
 import { getStoreInitials } from "@/lib/brand";
 import { HEX_COLOR_REGEX, isValidLogoUrl } from "@/lib/validation";
@@ -36,7 +42,8 @@ const registerSchema = z.object({
     .default(""),
   ownerName: z.string().trim().min(2, "Ingrese el nombre del propietario."),
   email: z.string().trim().email("Ingrese un correo electrónico válido."),
-  password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres."),
+  password: z.string().optional().default(""),
+  useGoogle: z.boolean().optional().default(false),
   planCode: z.enum(["EMPRENDEDOR", "PROFESIONAL", "EMPRESARIAL"]).default("EMPRENDEDOR"),
   billingCycle: z.enum(["MONTHLY", "ANNUAL"]).default("MONTHLY"),
   seedStarterCatalog: z.boolean().optional().default(true),
@@ -55,9 +62,38 @@ export async function POST(request: Request) {
     }
 
     const data = parsed.data;
-    const email = data.email.toLowerCase();
+    let email = data.email.toLowerCase();
+    let googleSub: string | null = null;
+    let avatarUrl = "";
 
-    const existing = await prisma.user.findUnique({ where: { email } });
+    if (data.useGoogle) {
+      const cookieStore = await cookies();
+      const rawToken = cookieStore.get(GOOGLE_SIGNUP_COOKIE)?.value;
+      const verified = rawToken ? await verifyGoogleSignupToken(rawToken) : null;
+      if (!verified) {
+        return NextResponse.json(
+          {
+            error:
+              "Tu sesión de verificación con Google expiró. Vuelve a hacer clic en 'Continuar con Google'.",
+          },
+          { status: 400 }
+        );
+      }
+      email = verified.email.toLowerCase();
+      googleSub = verified.googleSub;
+      avatarUrl = verified.picture || "";
+    } else if (data.password.length < 6) {
+      return NextResponse.json(
+        { error: "La contraseña debe tener al menos 6 caracteres." },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.user.findFirst({
+      where: googleSub
+        ? { OR: [{ email }, { googleSub }] }
+        : { email },
+    });
     if (existing) {
       return NextResponse.json(
         { error: "Ya existe una cuenta registrada con ese correo electrónico." },
@@ -68,7 +104,10 @@ export async function POST(request: Request) {
     const plan = getSaasPlan(data.planCode);
     const priceCrc =
       data.billingCycle === "ANNUAL" ? plan.annualPriceCrc : plan.monthlyPriceCrc;
-    const passwordHash = await hashPassword(data.password);
+    const passwordHash =
+      data.useGoogle && data.password.length < 6
+        ? GOOGLE_OAUTH_ONLY_PASSWORD_SENTINEL
+        : await hashPassword(data.password);
     const now = new Date();
     const trialEndsAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
     const cleanTaxId = data.taxId ? data.taxId.replace(/\D/g, "") || data.taxId : "";
@@ -120,6 +159,8 @@ export async function POST(request: Request) {
           tenantId: tenant.id,
           name: data.ownerName,
           email,
+          googleSub,
+          avatarUrl,
           passwordHash,
           role: "OWNER",
         },
@@ -206,10 +247,14 @@ export async function POST(request: Request) {
       module: "registro",
       elementId: "tenant_registered",
       path: "/api/auth/register",
-      metadata: { businessType: data.businessType, planCode: data.planCode },
+      metadata: {
+        businessType: data.businessType,
+        planCode: data.planCode,
+        authProvider: data.useGoogle ? "google" : "password",
+      },
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         user: {
           id: created.user.id,
@@ -226,6 +271,16 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
+    if (data.useGoogle) {
+      response.cookies.set(GOOGLE_SIGNUP_COOKIE, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 0,
+      });
+    }
+    return response;
   } catch (error) {
     return apiErrorResponse(error);
   }
