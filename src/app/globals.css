@@ -37,3 +37,41 @@
     border: none !important;
   }
 }
+
+/* Cosmic dark landing utilities (scoped to landing page) */
+@keyframes yob-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes yob-pulse-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.animate-yob-float {
+  animation: yob-float 8s ease-in-out infinite;
+}
+
+.animate-yob-glow {
+  animation: yob-pulse-glow 6s ease-in-out infinite;
+}
+
+.yob-cosmic-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.yob-font-editorial {
+  font-family: var(--font-editorial), Georgia, serif;
+}
