@@ -31,48 +31,69 @@ model Tenant {
   brandColor       String   @default("#059669")
   logoInitials     String   @default("")
   logoUrl             String   @default("")
-  receiptFooter       String   @default("¡Gracias por su compra! Pura Vida.")
-  onboardingDismissed Boolean  @default(false)
-  nextTeSeq        Int      @default(1)
-  nextFeSeq        Int      @default(1)
-  nextNcSeq        Int      @default(1)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  receiptFooter        String   @default("¡Gracias por su compra! Pura Vida.")
+  onboardingDismissed  Boolean  @default(false)
+  operationalStatus    String   @default("ACTIVE") // PENDING | ACTIVE | TRIAL | SUSPENDED | DISABLED | ARCHIVED
+  suspendedAt          DateTime?
+  suspendedReason      String   @default("")
+  archivedAt           DateTime?
+  lastActivityAt       DateTime?
+  branchesCount        Int      @default(1)
+  featureOverridesJson String   @default("{}")
+  nextTeSeq            Int      @default(1)
+  nextFeSeq            Int      @default(1)
+  nextNcSeq            Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
-  subscription       Subscription?
-  users              User[]
-  categories         Category[]
-  products           Product[]
-  variants           ProductVariant[]
-  cashSessions       CashRegisterSession[]
-  cashMovements      CashMovement[]
-  sales              Sale[]
-  creditNotes        CreditNote[]
-  inventoryMovements InventoryMovement[]
-  haciendaConfig     HaciendaConfig?
-  paymentGateways    PaymentGatewayConfig[]
-  productEvents      ProductEvent[]
-  auditLogs          AuditLog[]
-  customers          Customer[]
-  creditAccounts     CreditAccount[]
-  creditPayments     CreditPayment[]
-  supplierPurchases  SupplierPurchase[]
+  subscription         Subscription?
+  users                User[]
+  categories           Category[]
+  products             Product[]
+  variants             ProductVariant[]
+  cashSessions         CashRegisterSession[]
+  cashMovements        CashMovement[]
+  sales                Sale[]
+  creditNotes          CreditNote[]
+  inventoryMovements   InventoryMovement[]
+  haciendaConfig       HaciendaConfig?
+  paymentGateways      PaymentGatewayConfig[]
+  productEvents        ProductEvent[]
+  auditLogs            AuditLog[]
+  customers            Customer[]
+  creditAccounts       CreditAccount[]
+  creditPayments       CreditPayment[]
+  supplierPurchases    SupplierPurchase[]
+  subscriptionPayments SubscriptionPayment[]
+  planHistory          PlanChangeHistory[]
+  supportSessions      SupportSession[]
+  backups              TenantBackup[]
+  platformAuditLogs    PlatformAuditLog[]
+  announcements        PlatformAnnouncement[]
 }
 
 model Subscription {
-  id               String   @id @default(cuid())
-  tenantId         String   @unique
-  planCode         String   @default("EMPRENDEDOR") // EMPRENDEDOR | PROFESIONAL | EMPRESARIAL
-  status           String   @default("TRIAL") // TRIAL | ACTIVE | PAST_DUE | CANCELLED
-  priceCrc         Float    @default(12000)
-  billingCycle     String   @default("MONTHLY") // MONTHLY | ANNUAL
-  paymentProvider  String   @default("TILOPAY") // TILOPAY | ONVOPAY | SINPE_MANUAL
-  trialEndsAt      DateTime
-  currentPeriodEnd DateTime
-  maxUsers         Int      @default(2)
-  maxProducts      Int      @default(500)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                String    @id @default(cuid())
+  tenantId          String    @unique
+  planCode          String    @default("EMPRENDEDOR") // EMPRENDEDOR | PROFESIONAL | EMPRESARIAL
+  status            String    @default("TRIAL") // TRIAL | ACTIVE | PAST_DUE | CANCELLED
+  financialStatus   String    @default("TRIAL") // UP_TO_DATE | TRIAL | PENDING_PAYMENT | GRACE_PERIOD | OVERDUE | CANCELLED
+  priceCrc          Float     @default(12000)
+  billingCycle      String    @default("MONTHLY") // MONTHLY | ANNUAL
+  paymentProvider   String    @default("TILOPAY") // TILOPAY | ONVOPAY | SINPE_MANUAL
+  trialEndsAt       DateTime
+  currentPeriodEnd  DateTime
+  gracePeriodEndsAt DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String    @default("")
+  maxUsers          Int       @default(2)
+  maxProducts       Int       @default(500)
+  maxBranches       Int       @default(1)
+  maxStorageMb      Int       @default(100)
+  promoCode         String    @default("")
+  discountPct       Float     @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
@@ -88,21 +109,24 @@ model User {
   passwordHash String
   pinHash      String   @default("")
   role         String   @default("CASHIER") // SUPER_ADMIN | OWNER | MANAGER | INVENTORY | CASHIER | ACCOUNTANT
+  platformRole String? // PLATFORM_OWNER | GENERAL_ADMIN | FINANCE_ADMIN | TECH_SUPPORT | AUDITOR
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
 
-  tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant                 Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   cashSessions           CashRegisterSession[] @relation("CashSessionOwner")
   authorizedCashSessions CashRegisterSession[] @relation("CashSessionOpenedBy")
   closedCashSessions     CashRegisterSession[] @relation("CashSessionClosedBy")
-  cashMovements      CashMovement[]
-  sales              Sale[]
-  creditNotes        CreditNote[]
-  inventoryMovements InventoryMovement[]
-  auditLogs          AuditLog[]
-  creditAccounts     CreditAccount[]
-  creditPayments     CreditPayment[]
-  supplierPurchases  SupplierPurchase[]
+  cashMovements          CashMovement[]
+  sales                  Sale[]
+  creditNotes            CreditNote[]
+  inventoryMovements     InventoryMovement[]
+  auditLogs              AuditLog[]
+  creditAccounts         CreditAccount[]
+  creditPayments         CreditPayment[]
+  supplierPurchases      SupplierPurchase[]
+  platformAuditLogs      PlatformAuditLog[]
+  supportSessions        SupportSession[]
 
   @@index([tenantId])
 }
@@ -540,4 +564,180 @@ model SupplierPurchase {
 
   @@index([tenantId, issueDate])
   @@index([tenantId, acceptanceStatus])
+}
+
+model PlatformAuditLog {
+  id               String   @id @default(cuid())
+  operationId      String   @unique
+  actorUserId      String?
+  actorName        String   @default("")
+  actorRole        String   @default("")
+  action           String
+  module           String   @default("platform")
+  targetTenantId   String?
+  targetTenantName String   @default("")
+  entityType       String
+  entityId         String   @default("")
+  summary          String
+  beforeJson       String   @default("")
+  afterJson        String   @default("")
+  result           String   @default("SUCCESS") // SUCCESS | DENIED | FAILED
+  severity         String   @default("INFO") // INFO | WARN | CRITICAL
+  ipAddress        String   @default("")
+  createdAt        DateTime @default(now())
+
+  actor        User?   @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  targetTenant Tenant? @relation(fields: [targetTenantId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([targetTenantId, createdAt])
+  @@index([action, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model SubscriptionPlan {
+  id               String   @id @default(cuid())
+  code             String   @unique
+  name             String
+  tagline          String   @default("")
+  monthlyPriceCrc  Float
+  annualPriceCrc   Float
+  maxUsers         Int      @default(2)
+  maxProducts      Int      @default(500)
+  maxBranches      Int      @default(1)
+  maxStorageMb     Int      @default(100)
+  trialDays        Int      @default(14)
+  graceDays        Int      @default(5)
+  promoLabel       String   @default("")
+  promoDiscountPct Float    @default(0)
+  featuresJson     String   @default("[]")
+  isHighlight      Boolean  @default(false)
+  isActive         Boolean  @default(true)
+  isArchived       Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model PlanChangeHistory {
+  id              String   @id @default(cuid())
+  tenantId        String
+  fromPlanCode    String
+  toPlanCode      String
+  fromPriceCrc    Float    @default(0)
+  toPriceCrc      Float    @default(0)
+  billingCycle    String   @default("MONTHLY")
+  changedByUserId String?
+  changedByName   String   @default("")
+  reason          String   @default("")
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model SubscriptionPayment {
+  id               String    @id @default(cuid())
+  tenantId         String
+  invoiceNumber    String    @default("")
+  planCode         String
+  billingCycle     String    @default("MONTHLY") // MONTHLY | ANNUAL
+  amountCrc        Float
+  provider         String    @default("SINPE_MANUAL") // TILOPAY | ONVOPAY | SINPE_MANUAL | CASH | BANK_TRANSFER
+  reference        String    @default("")
+  receiptNote      String    @default("")
+  receiptUrl       String    @default("")
+  status           String    @default("PENDING_VERIFICATION") // PENDING_VERIFICATION | APPROVED | REJECTED | REFUNDED
+  dueDate          DateTime
+  paidAt           DateTime?
+  verifiedAt       DateTime?
+  verifiedByUserId String?
+  verifiedByName   String    @default("")
+  rejectionReason  String    @default("")
+  graceDaysGranted Int       @default(0)
+  createdByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([status, dueDate])
+}
+
+model SupportSession {
+  id             String    @id @default(cuid())
+  adminUserId    String
+  adminName      String
+  targetTenantId String
+  mode           String    @default("READ_ONLY") // READ_ONLY | SUPPORT_WRITE
+  reason         String
+  status         String    @default("ACTIVE") // ACTIVE | ENDED | EXPIRED
+  startedAt      DateTime  @default(now())
+  expiresAt      DateTime
+  endedAt        DateTime?
+  actionsCount   Int       @default(0)
+  lastPath       String    @default("")
+  createdAt      DateTime  @default(now())
+
+  admin        User   @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  targetTenant Tenant @relation(fields: [targetTenantId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId, status])
+  @@index([targetTenantId, createdAt])
+}
+
+model TenantBackup {
+  id               String    @id @default(cuid())
+  tenantId         String
+  createdByUserId  String?
+  createdByName    String    @default("")
+  backupType       String    @default("MANUAL") // MANUAL | PRE_RESET | SCHEDULED
+  status           String    @default("COMPLETED") // COMPLETED | RESTORED | FAILED
+  sizeBytes        Int       @default(0)
+  sha256Checksum   String
+  recordCountsJson String    @default("{}")
+  snapshotJson     String
+  note             String    @default("")
+  verifiedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model PlatformSetting {
+  id                  String    @id @default("global")
+  defaultGraceDays    Int       @default(5)
+  defaultTrialDays    Int       @default(14)
+  autoSuspendOverdue  Boolean   @default(true)
+  maintenanceEnabled  Boolean   @default(false)
+  maintenanceMessage  String    @default("")
+  maintenanceStartsAt DateTime?
+  maintenanceEndsAt   DateTime?
+  globalFeaturesJson  String    @default("{}")
+  securityPolicyJson  String    @default("{}")
+  backupPolicyJson    String    @default("{}")
+  platformVersion     String    @default("2.0.0")
+  updatedByName       String    @default("")
+  updatedAt           DateTime  @updatedAt
+}
+
+model PlatformAnnouncement {
+  id             String    @id @default(cuid())
+  title          String
+  message        String
+  severity       String    @default("INFO") // INFO | WARN | CRITICAL
+  targetTenantId String?
+  isActive       Boolean   @default(true)
+  startsAt       DateTime  @default(now())
+  endsAt         DateTime?
+  createdByName  String    @default("")
+  createdAt      DateTime  @default(now())
+
+  targetTenant Tenant? @relation(fields: [targetTenantId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, startsAt])
 }

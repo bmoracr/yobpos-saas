@@ -8,6 +8,11 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { GOOGLE_OAUTH_ONLY_PASSWORD_SENTINEL } from "@/lib/google-oauth";
+import {
+  getBlockedLoginMessage,
+  isPlatformAdmin,
+  isTenantOperationallyBlocked,
+} from "@/lib/platform-rbac";
 
 const loginSchema = z.object({
   identifier: z.string().trim().min(1).optional(),
@@ -67,6 +72,27 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+
+    if (
+      !isPlatformAdmin(user) &&
+      isTenantOperationallyBlocked(user.tenant.operationalStatus)
+    ) {
+      return NextResponse.json(
+        {
+          error: getBlockedLoginMessage(
+            user.tenant.operationalStatus,
+            user.tenant.suspendedReason
+          ),
+          code: `TENANT_${user.tenant.operationalStatus}`,
+        },
+        { status: 403 }
+      );
+    }
+
+    await prisma.tenant.update({
+      where: { id: user.tenantId },
+      data: { lastActivityAt: new Date() },
+    }).catch(() => undefined);
 
     const token = await createSessionToken({
       userId: user.id,

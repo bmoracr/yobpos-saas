@@ -3,6 +3,14 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
+import {
+  canPlatformRole,
+  isPlatformAdmin,
+  isTenantOperationallyBlocked,
+  resolvePlatformRole,
+  type PlatformPermission,
+  type PlatformRole,
+} from "./platform-rbac";
 
 export const SESSION_COOKIE_NAME = "yobpos_session";
 
@@ -103,10 +111,18 @@ export async function getSession() {
 
   if (!user || !user.tenant) return null;
 
+  const platformRole: PlatformRole | null = resolvePlatformRole(user);
+
+  // Bloqueo operativo real para usuarios de comercio (el equipo de plataforma mantiene acceso)
+  if (!platformRole && isTenantOperationallyBlocked(user.tenant.operationalStatus)) {
+    return null;
+  }
+
   return {
     userId: user.id,
     tenantId: user.tenantId,
     role: user.role,
+    platformRole,
     email: user.email || "",
     username: user.username || "",
     name: user.name,
@@ -137,11 +153,34 @@ export async function requireSession(allowedRoles?: string[]): Promise<ActiveSes
   if (
     allowedRoles &&
     !isSuperAdmin(session.role) &&
+    !isPlatformAdmin({ role: session.role, platformRole: session.platformRole }) &&
     !allowedRoles.includes(session.role)
   ) {
     throw new AuthError(403, "No tiene permisos suficientes para esta operación.");
   }
   return session;
+}
+
+export async function requirePlatformSession(
+  permission?: PlatformPermission
+): Promise<ActiveSession & { platformRole: PlatformRole }> {
+  const session = await getSession();
+  if (!session) {
+    throw new AuthError(401, "Sesión no iniciada o expirada. Ingrese nuevamente.");
+  }
+  if (!session.platformRole) {
+    throw new AuthError(
+      403,
+      "Esta sección requiere privilegios administrativos de la plataforma."
+    );
+  }
+  if (permission && !canPlatformRole(session.platformRole, permission)) {
+    throw new AuthError(
+      403,
+      "Su rol administrativo no tiene permiso para ejecutar esta acción."
+    );
+  }
+  return session as ActiveSession & { platformRole: PlatformRole };
 }
 
 export function apiErrorResponse(error: unknown) {

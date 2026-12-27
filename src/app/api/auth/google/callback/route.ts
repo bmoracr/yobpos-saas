@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma";
 import { createSessionToken, setSessionCookie } from "@/lib/auth";
 import { getDefaultRouteForRole } from "@/lib/rbac";
 import {
+  isPlatformAdmin,
+  isTenantOperationallyBlocked,
+} from "@/lib/platform-rbac";
+import {
   GOOGLE_OAUTH_STATE_COOKIE,
   GOOGLE_SIGNUP_COOKIE,
   getGoogleRedirectUri,
@@ -124,6 +128,15 @@ export async function GET(request: Request) {
 
     if (existingUser) {
       if (!existingUser.isActive) {
+        return clearStateCookie(
+          NextResponse.redirect(`${origin}/login?googleError=account_disabled`)
+        );
+      }
+
+      if (
+        !isPlatformAdmin(existingUser) &&
+        isTenantOperationallyBlocked(existingUser.tenant.operationalStatus)
+      ) {
         return clearStateCookie(
           NextResponse.redirect(`${origin}/login?googleError=account_disabled`)
         );
