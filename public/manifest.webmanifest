@@ -4,8 +4,8 @@
   "description": "Sistema punto de venta multi-comercio para pulperías, abarrotes y tiendas de ropa en Costa Rica con soporte Hacienda v4.4, CABYS y SINPE Móvil.",
   "start_url": "/app/pos",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#059669",
+  "background_color": "#080412",
+  "theme_color": "#080412",
   "lang": "es-CR",
   "icons": [
     {

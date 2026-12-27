@@ -24,6 +24,7 @@ import {
   Mail,
 } from "lucide-react";
 import { DemoModalButton } from "@/components/DemoLoginButtons";
+import { YobLogo, YobLogoMark } from "@/components/YobLogo";
 import { PLATFORM_BRAND } from "@/lib/brand";
 import { SAAS_PLANS } from "@/lib/constants";
 import { formatCRC } from "@/lib/format";
@@ -147,18 +148,8 @@ export default function LandingPage() {
       {/* Header Flotante Glassmorphism */}
       <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#080412]/75 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <Link href="#inicio" className="flex items-center gap-2.5 group">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 via-violet-600 to-amber-400 text-xs font-extrabold text-white shadow-[0_0_24px_-4px_rgba(217,70,239,0.75)] transition group-hover:scale-105">
-              {PLATFORM_BRAND.shortCode}
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-extrabold tracking-tight text-white">
-                {PLATFORM_BRAND.name}
-              </span>
-              <span className="hidden rounded-full border border-fuchsia-400/25 bg-fuchsia-500/10 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-fuchsia-200 sm:inline-block">
-                Costa Rica v4.4
-              </span>
-            </div>
+          <Link href="#inicio" className="group flex items-center">
+            <YobLogo size="md" showBadge />
           </Link>
 
           <nav className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1.5 text-xs font-medium text-white/75 backdrop-blur-xl lg:flex">
@@ -251,7 +242,11 @@ export default function LandingPage() {
 
             <h1 className="text-4xl font-bold leading-[1.08] tracking-tight sm:text-6xl lg:text-[66px]">
               <span className="bg-gradient-to-b from-white via-white to-white/60 bg-clip-text text-transparent">
-                Tu punto de venta en la nube, hecho para{" "}
+                Tu punto de venta en la nube
+              </span>
+              <br className="hidden sm:block" />
+              <span className="bg-gradient-to-b from-white via-white to-white/60 bg-clip-text text-transparent">
+                {" "}hecho para{" "}
               </span>
               <span className="yob-font-editorial font-normal italic tracking-normal text-fuchsia-300">
                 vender sin fricción.
@@ -297,12 +292,12 @@ export default function LandingPage() {
               <img
                 src="/landing-sculpture.jpg"
                 alt="Escultura 3D iridiscente YOB.POS"
-                className="h-56 w-56 object-contain mix-blend-lighten animate-yob-float [mask-image:radial-gradient(circle_at_center,black_46%,transparent_80%)] sm:h-72 sm:w-72 lg:h-80 lg:w-80"
+                className="h-56 w-56 object-contain mix-blend-screen contrast-110 animate-yob-float [mask-image:radial-gradient(closest-side,black_52%,transparent_98%)] sm:h-72 sm:w-72 lg:h-80 lg:w-80"
               />
             </div>
 
             {/* Floating dark-glass chips (desktop) */}
-            <div className="absolute left-0 top-1/2 hidden -translate-y-1/2 rounded-2xl border border-white/12 bg-[#140a28]/75 px-4 py-3 backdrop-blur-xl lg:block">
+            <div className="absolute left-0 top-6 hidden rounded-2xl border border-white/12 bg-[#140a28]/75 px-4 py-3 backdrop-blur-xl lg:block">
               <p className="text-[10px] font-semibold uppercase tracking-widest text-fuchsia-300">
                 Normativa CR
               </p>
@@ -310,7 +305,7 @@ export default function LandingPage() {
               <p className="text-[11px] text-white/55">XML + CABYS automático</p>
             </div>
 
-            <div className="absolute right-0 top-1/3 hidden rounded-2xl border border-white/12 bg-[#140a28]/75 px-4 py-3 backdrop-blur-xl lg:block">
+            <div className="absolute right-0 top-1/2 hidden -translate-y-1/2 rounded-2xl border border-white/12 bg-[#140a28]/75 px-4 py-3 backdrop-blur-xl lg:block">
               <p className="text-[10px] font-semibold uppercase tracking-widest text-amber-300">
                 Multi-usuario
               </p>
@@ -318,7 +313,7 @@ export default function LandingPage() {
               <p className="text-[11px] text-white/55">Sesiones independientes</p>
             </div>
 
-            <div className="absolute bottom-2 right-10 hidden rounded-2xl border border-fuchsia-400/25 bg-[#190c30]/80 px-4 py-2.5 backdrop-blur-xl lg:flex lg:items-center lg:gap-2">
+            <div className="absolute bottom-3 left-6 hidden rounded-2xl border border-fuchsia-400/25 bg-[#190c30]/80 px-4 py-2.5 backdrop-blur-xl lg:flex lg:items-center lg:gap-2">
               <CheckCircle2 className="h-4 w-4 text-fuchsia-300" />
               <span className="text-xs font-semibold text-white/90">1 Acceso Contador Gratis</span>
             </div>
@@ -576,7 +571,7 @@ export default function LandingPage() {
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-fuchsia-300">
                 Una plataforma, tres experiencias
               </p>
-              <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+              <h2 className="mt-2 text-3xl font-bold tracking-normal text-white sm:text-4xl">
                 Pensado para quien dirige,{" "}
                 <span className="yob-font-editorial font-normal italic text-fuchsia-300">
                   cobra y compra.
@@ -613,18 +608,64 @@ export default function LandingPage() {
                       </div>
                     </div>
 
-                    {/* Decorative mini interface bar */}
-                    <div className="rounded-2xl border border-white/15 bg-black/35 p-3 backdrop-blur-md">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="h-2 w-24 rounded-full bg-white/25" />
-                        <div className="h-2 w-10 rounded-full bg-fuchsia-400/70" />
+                    {/* Distinct Mini-UI Preview per Experience */}
+                    {item.number === "01" && (
+                      <div className="rounded-2xl border border-white/15 bg-black/40 p-3 backdrop-blur-md">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="font-semibold text-white/80">Resumen del turno</span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/20 px-2 py-0.5 font-bold text-fuchsia-200">
+                            <span className="h-1.5 w-1.5 rounded-full bg-fuchsia-300" />
+                            3 cajas activas
+                          </span>
+                        </div>
+                        <div className="mt-2.5 flex items-end gap-1.5 h-9">
+                          <div className="h-4 flex-1 rounded-sm bg-violet-500/35" />
+                          <div className="h-6 flex-1 rounded-sm bg-violet-500/50" />
+                          <div className="h-5 flex-1 rounded-sm bg-fuchsia-500/45" />
+                          <div className="h-8 flex-1 rounded-sm bg-gradient-to-t from-violet-500 to-fuchsia-400" />
+                          <div className="h-7 flex-1 rounded-sm bg-fuchsia-400/75" />
+                          <div className="h-9 flex-1 rounded-sm bg-gradient-to-t from-fuchsia-500 to-amber-300" />
+                        </div>
                       </div>
-                      <div className="mt-2.5 grid grid-cols-3 gap-2">
-                        <div className="h-7 rounded-lg border border-white/10 bg-white/[0.07]" />
-                        <div className="h-7 rounded-lg border border-white/10 bg-white/[0.07]" />
-                        <div className="h-7 rounded-lg border border-fuchsia-400/30 bg-fuchsia-500/20" />
+                    )}
+
+                    {item.number === "02" && (
+                      <div className="rounded-2xl border border-white/15 bg-black/40 p-3 backdrop-blur-md">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <YobLogoMark size={24} />
+                            <div>
+                              <p className="text-[10px] font-bold text-white leading-tight">
+                                Tu Comercio CR
+                              </p>
+                              <p className="text-[9px] text-white/50">Tiquete térmico 80mm</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="h-4 w-4 rounded-full bg-fuchsia-500 ring-2 ring-white/25" />
+                            <span className="h-4 w-4 rounded-full bg-amber-400 ring-1 ring-white/20" />
+                            <span className="h-4 w-4 rounded-full bg-violet-500 ring-1 ring-white/20" />
+                            <span className="h-4 w-4 rounded-full bg-emerald-400 ring-1 ring-white/20" />
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    )}
+
+                    {item.number === "03" && (
+                      <div className="rounded-2xl border border-white/15 bg-black/40 p-3 backdrop-blur-md">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                            <MessageCircle className="h-3 w-3" />
+                            Comprobante enviado
+                          </span>
+                          <span className="text-white/45">WhatsApp</span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-[10px]">
+                          <span className="font-medium text-white/80">SINPE ₡18,450</span>
+                          <span className="font-bold text-amber-200">Vuelto ₡1,550</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Body */}
@@ -804,7 +845,7 @@ export default function LandingPage() {
                   href={`/registro?plan=${plan.code}`}
                   className={`mt-8 block rounded-full px-5 py-3 text-center text-sm font-bold transition ${
                     plan.highlight
-                      ? "bg-gradient-to-r from-fuchsia-500 via-violet-500 to-amber-400 text-white shadow-[0_0_30px_-8px_rgba(217,70,239,0.8)] hover:brightness-110"
+                      ? "bg-gradient-to-r from-fuchsia-500 via-violet-500 to-indigo-500 text-white shadow-[0_0_30px_-8px_rgba(217,70,239,0.8)] hover:brightness-110"
                       : "border border-white/15 bg-white/[0.06] text-white hover:border-fuchsia-400/45 hover:bg-white/[0.12]"
                   }`}
                 >
@@ -891,16 +932,11 @@ export default function LandingPage() {
       <footer className="border-t border-white/[0.08] bg-[#06030d] py-12">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex flex-col gap-8 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 via-violet-600 to-amber-400 text-xs font-extrabold text-white">
-                {PLATFORM_BRAND.shortCode}
-              </div>
-              <div>
-                <p className="text-base font-extrabold text-white">{PLATFORM_BRAND.name}</p>
-                <p className="text-xs text-white/45">
-                  Punto de venta en la nube para Costa Rica
-                </p>
-              </div>
+            <div className="group flex flex-col gap-1.5">
+              <YobLogo size="md" />
+              <p className="text-xs text-white/45">
+                Punto de venta en la nube para Costa Rica
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-white/55">

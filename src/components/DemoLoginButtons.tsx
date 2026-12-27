@@ -125,6 +125,9 @@ export function DemoModalButton({ variant = "light" }: { variant?: "light" | "da
 
       {open && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Recorrido guiado YOB.POS"
           className={`fixed inset-0 z-50 flex items-center justify-center p-4 text-left ${
             isDark ? "bg-[#05020b]/80 backdrop-blur-md" : "bg-slate-950/60"
           }`}
@@ -160,6 +163,7 @@ export function DemoModalButton({ variant = "light" }: { variant?: "light" | "da
               </div>
               <button
                 type="button"
+                aria-label="Cerrar ventana"
                 onClick={() => setOpen(false)}
                 className={
                   isDark

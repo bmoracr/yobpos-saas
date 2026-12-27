@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="4" y1="2" x2="44" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e0c3c" />
+      <stop offset="55%" stop-color="#120724" />
+      <stop offset="100%" stop-color="#090413" />
+    </linearGradient>
+    <linearGradient id="border" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f472b6" stop-opacity="0.95" />
+      <stop offset="52%" stop-color="#a855f7" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#fb923c" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="armL" x1="12" y1="13" x2="25" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5d0fe" />
+      <stop offset="50%" stop-color="#d946ef" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <linearGradient id="armR" x1="36" y1="13" x2="24" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="48%" stop-color="#fb923c" />
+      <stop offset="100%" stop-color="#d946ef" />
+    </linearGradient>
+    <linearGradient id="spark" x1="21" y1="9" x2="27" y2="17" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#f0abfc" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="32%" r="52%">
+      <stop offset="0%" stop-color="#d946ef" stop-opacity="0.38" />
+      <stop offset="100%" stop-color="#090413" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="dotMark" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e879f9" />
+      <stop offset="100%" stop-color="#fcd34d" />
+    </linearGradient>
+  </defs>
+
+  <!-- Isotype -->
+  <g transform="translate(4 4)">
+    <rect x="1.25" y="1.25" width="45.5" height="45.5" rx="13" fill="url(#bg)" />
+    <rect x="1.25" y="1.25" width="45.5" height="45.5" rx="13" fill="url(#glow)" />
+    <rect x="1.25" y="1.25" width="45.5" height="45.5" rx="13" stroke="url(#border)" stroke-width="1.5" />
+    <path d="M14 5.5H34" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1" stroke-linecap="round" />
+    <path d="M13.5 14.5L22.1 27.6C23.3 29.4 24 31.5 24 33.7V36.5" stroke="url(#armL)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M34.5 14.5L25.9 27.6C25.1 28.8 24.5 30.2 24.2 31.7" stroke="url(#armR)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="24" cy="14" r="3.2" fill="url(#spark)" />
+    <circle cx="24" cy="14" r="5.6" stroke="#F0ABFC" stroke-opacity="0.28" stroke-width="1" />
+    <path d="M18.5 39.5H29.5" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.4" stroke-linecap="round" />
+  </g>
+
+  <!-- Wordmark -->
+  <text x="66" y="36" fill="#FFFFFF" font-family="Plus Jakarta Sans, Inter, system-ui, -apple-system, sans-serif" font-size="25" font-weight="800" letter-spacing="-0.6">YOB</text>
+  <circle cx="129" cy="29.5" r="3.6" fill="url(#dotMark)" />
+  <text x="140" y="35.5" fill="#F5D0FE" fill-opacity="0.92" font-family="Plus Jakarta Sans, Inter, system-ui, -apple-system, sans-serif" font-size="21" font-weight="600" letter-spacing="2">POS</text>
+</svg>
