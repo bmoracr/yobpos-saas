@@ -29,7 +29,12 @@ export type Permission =
   | "USERS_MANAGE"
   | "SETTINGS_MANAGE"
   | "INTEGRATIONS_MANAGE"
-  | "SUBSCRIPTION_MANAGE";
+  | "SUBSCRIPTION_MANAGE"
+  | "SUBSCRIPTION_VIEW"
+  | "SUBSCRIPTION_CHANGE_PLAN"
+  | "BILLING_VIEW"
+  | "BILLING_METHODS_MANAGE"
+  | "BILLING_REQUEST_PAYMENT";
 
 export interface RoleMeta {
   role: AppRole;
@@ -119,6 +124,11 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
     "SETTINGS_MANAGE",
     "INTEGRATIONS_MANAGE",
     "SUBSCRIPTION_MANAGE",
+    "SUBSCRIPTION_VIEW",
+    "SUBSCRIPTION_CHANGE_PLAN",
+    "BILLING_VIEW",
+    "BILLING_METHODS_MANAGE",
+    "BILLING_REQUEST_PAYMENT",
   ],
   OWNER: [
     "POS_OPERATE",
@@ -142,6 +152,11 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
     "SETTINGS_MANAGE",
     "INTEGRATIONS_MANAGE",
     "SUBSCRIPTION_MANAGE",
+    "SUBSCRIPTION_VIEW",
+    "SUBSCRIPTION_CHANGE_PLAN",
+    "BILLING_VIEW",
+    "BILLING_METHODS_MANAGE",
+    "BILLING_REQUEST_PAYMENT",
   ],
   MANAGER: [
     "POS_OPERATE",
@@ -171,7 +186,14 @@ export const ROLE_PERMISSIONS: Record<AppRole, Permission[]> = {
     "SALES_VIEW",
     "CUSTOMERS_OPERATE",
   ],
-  ACCOUNTANT: ["SALES_VIEW", "SALES_EXPORT_CSV", "REPORTS_VIEW", "PURCHASES_VIEW"],
+  ACCOUNTANT: [
+    "SALES_VIEW",
+    "SALES_EXPORT_CSV",
+    "REPORTS_VIEW",
+    "PURCHASES_VIEW",
+    "SUBSCRIPTION_VIEW",
+    "BILLING_VIEW",
+  ],
 };
 
 export function normalizeRole(role?: string | null): AppRole {
@@ -255,7 +277,16 @@ export function canAccessRoute(
     return canRole(normalized, "INTEGRATIONS_MANAGE");
   }
   if (matchesPrefix(pathname, "/app/suscripcion")) {
-    return canRole(normalized, "SUBSCRIPTION_MANAGE");
+    return (
+      canRole(normalized, "SUBSCRIPTION_VIEW") ||
+      canRole(normalized, "SUBSCRIPTION_MANAGE")
+    );
+  }
+  if (matchesPrefix(pathname, "/app/pagos")) {
+    return (
+      canRole(normalized, "BILLING_VIEW") ||
+      canRole(normalized, "SUBSCRIPTION_MANAGE")
+    );
   }
   if (matchesPrefix(pathname, "/app/configuracion")) {
     return (
@@ -271,7 +302,10 @@ export function getRouteRequiredRoleHint(pathname: string): string {
     return "Integraciones de Hacienda v4.4 y pasarelas está reservado exclusivamente para el Dueño del Negocio.";
   }
   if (matchesPrefix(pathname, "/app/suscripcion")) {
-    return "La administración de suscripción y facturación de YOB.POS es exclusiva del Dueño del Negocio.";
+    return "La administración del plan y suscripción de YOB.POS está reservada para el Dueño del Negocio (solo lectura para Contador).";
+  }
+  if (matchesPrefix(pathname, "/app/pagos")) {
+    return "El módulo de Pagos y Facturación está reservado para el Dueño del Negocio (consulta para Contador).";
   }
   if (matchesPrefix(pathname, "/app/configuracion")) {
     return "Esta sección está disponible solo para el Dueño del Negocio o el Supervisor (gestión de equipo).";

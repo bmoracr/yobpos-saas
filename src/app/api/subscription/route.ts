@@ -3,32 +3,39 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { apiErrorResponse, requireSession } from "@/lib/auth";
-import { getSaasPlan } from "@/lib/constants";
+import { canRole } from "@/lib/rbac";
 import { ensurePlatformDefaults } from "@/lib/platform-audit";
+import { evaluateSubscriptionRules } from "@/lib/billing-engine";
+import {
+  BillingError,
+  getBillingPolicy,
+  submitBillingPaymentRequest,
+} from "@/lib/billing-service";
 
-const updateSubscriptionSchema = z.object({
+const legacyPatchSchema = z.object({
   planCode: z.string().trim().min(2).max(40),
   billingCycle: z.enum(["MONTHLY", "ANNUAL"]),
   paymentProvider: z.enum(["TILOPAY", "ONVOPAY", "SINPE_MANUAL"]),
-  simulatePayment: z.boolean().optional(),
   sinpeReference: z.string().trim().max(120).optional().default(""),
   receiptNote: z.string().trim().max(300).optional().default(""),
   preferenceOnly: z.boolean().optional().default(false),
 });
 
-function buildInvoiceNumber(): string {
-  const now = new Date();
-  const ym = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-  const rand = crypto.randomBytes(2).toString("hex").toUpperCase();
-  return `INV-${ym}-${rand}`;
-}
-
 export async function GET() {
   try {
-    const session = await requireSession(["OWNER"]);
+    const session = await requireSession(["OWNER", "ACCOUNTANT"]);
     await ensurePlatformDefaults();
 
-    const [activeUsers, activeProducts, payments, plans] = await Promise.all([
+    const [
+      policy,
+      activeUsers,
+      activeProducts,
+      plans,
+      activeMethods,
+      pendingReq,
+      recentHistory,
+    ] = await Promise.all([
+      getBillingPolicy(),
       prisma.user.count({
         where: {
           tenantId: session.tenantId,
@@ -39,24 +46,67 @@ export async function GET() {
       prisma.product.count({
         where: { tenantId: session.tenantId, isActive: true },
       }),
-      prisma.subscriptionPayment.findMany({
-        where: { tenantId: session.tenantId },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-      }),
       prisma.subscriptionPlan.findMany({
         where: { isArchived: false, isActive: true },
         orderBy: { sortOrder: "asc" },
       }),
+      prisma.tenantPaymentMethod.findMany({
+        where: { tenantId: session.tenantId, isActive: true },
+        orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+      }),
+      prisma.billingPaymentRequest.findFirst({
+        where: {
+          tenantId: session.tenantId,
+          status: { in: ["PENDING", "IN_REVIEW"] },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.planChangeHistory.findMany({
+        where: { tenantId: session.tenantId },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
     ]);
 
+    const sub = session.subscription;
+    const rules = sub
+      ? evaluateSubscriptionRules({
+          operationalStatus: session.tenant.operationalStatus,
+          financialStatus: sub.financialStatus,
+          currentPeriodEnd: sub.currentPeriodEnd,
+          gracePeriodEndsAt: sub.gracePeriodEndsAt,
+          priceCrc: sub.priceCrc,
+          pendingPlanCode: sub.pendingPlanCode,
+          cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+          hasActivePaymentMethod: activeMethods.length > 0,
+          hasPendingPaymentRequest: Boolean(pendingReq),
+          policy,
+        })
+      : null;
+
     return NextResponse.json({
-      subscription: session.subscription,
+      subscription: sub,
+      rules,
       usage: {
         users: activeUsers,
         products: activeProducts,
+        branches: session.tenant.branchesCount,
       },
-      payments,
+      policy: {
+        monthlyDays: policy.monthlyDays,
+        annualDays: policy.annualDays,
+        taxRatePct: policy.taxRatePct,
+        allowEarlyRenewal: policy.allowEarlyRenewal,
+        earlyRenewalWindowDays: policy.earlyRenewalWindowDays,
+        downgradePolicy: policy.downgradePolicy,
+        graceDays: policy.graceDays,
+      },
+      defaultPaymentMethod: activeMethods[0] || null,
+      pendingRequest: pendingReq,
+      planHistory: recentHistory,
+      canEdit:
+        session.role === "SUPER_ADMIN" ||
+        canRole(session.role, "SUBSCRIPTION_CHANGE_PLAN"),
       plans: plans.map((p) => ({
         ...p,
         features: (() => {
@@ -76,10 +126,8 @@ export async function GET() {
 export async function PATCH(request: Request) {
   try {
     const session = await requireSession(["OWNER"]);
-    await ensurePlatformDefaults();
-
     const body = await request.json();
-    const parsed = updateSubscriptionSchema.safeParse(body);
+    const parsed = legacyPatchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Datos inválidos." },
@@ -87,19 +135,6 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const dbPlan = await prisma.subscriptionPlan.findUnique({
-      where: { code: parsed.data.planCode },
-    });
-    const fallbackPlan = getSaasPlan(parsed.data.planCode);
-    const planCode = dbPlan?.code || fallbackPlan.code;
-    const priceCrc =
-      parsed.data.billingCycle === "ANNUAL"
-        ? dbPlan?.annualPriceCrc ?? fallbackPlan.annualPriceCrc
-        : dbPlan?.monthlyPriceCrc ?? fallbackPlan.monthlyPriceCrc;
-
-    const currentSub = session.subscription;
-
-    // Solo actualizar preferencia de método de cobro sin reportar pago
     if (parsed.data.preferenceOnly) {
       const subscription = await prisma.subscription.update({
         where: { tenantId: session.tenantId },
@@ -111,53 +146,33 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ subscription, pendingVerification: false });
     }
 
-    // Seguridad financiera: NUNCA auto-confirmar pagos ni activar por reporte del usuario.
-    // Todo reporte de pago queda en PENDING_VERIFICATION hasta validación real (Super Admin o webhook).
-    const now = new Date();
-    const dueDate =
-      currentSub?.currentPeriodEnd && currentSub.currentPeriodEnd > now
-        ? currentSub.currentPeriodEnd
-        : now;
-
-    const result = await prisma.$transaction(async (tx) => {
-      const payment = await tx.subscriptionPayment.create({
-        data: {
-          tenantId: session.tenantId,
-          invoiceNumber: buildInvoiceNumber(),
-          planCode,
-          billingCycle: parsed.data.billingCycle,
-          amountCrc: priceCrc,
-          provider: parsed.data.paymentProvider,
-          reference: parsed.data.sinpeReference || "",
-          receiptNote:
-            parsed.data.receiptNote ||
-            `Solicitud de ${parsed.data.billingCycle === "ANNUAL" ? "renovación anual" : "renovación mensual"} al plan ${planCode}.`,
-          status: "PENDING_VERIFICATION",
-          dueDate,
-          paidAt: parsed.data.sinpeReference ? now : null,
-          createdByUserId: session.userId,
-        },
-      });
-
-      const subscription = await tx.subscription.update({
-        where: { tenantId: session.tenantId },
-        data: {
-          paymentProvider: parsed.data.paymentProvider,
-          financialStatus: "PENDING_PAYMENT",
-        },
-      });
-
-      return { subscription, payment };
+    // Delegar al servicio seguro de solicitudes (nunca auto-confirmar)
+    const result = await submitBillingPaymentRequest({
+      tenantId: session.tenantId,
+      userId: session.userId,
+      idempotencyKey: `LEG-${session.tenantId}-${crypto.randomUUID()}`,
+      requestType: "RENEWAL",
+      planCode: parsed.data.planCode,
+      billingCycle: parsed.data.billingCycle,
+      reference: parsed.data.sinpeReference,
+      receiptNote: parsed.data.receiptNote,
+      applyAvailableCredit: false,
     });
 
     return NextResponse.json({
-      subscription: result.subscription,
-      payment: result.payment,
+      subscription: session.subscription,
+      request: result.request,
       pendingVerification: true,
       message:
-        "Tu solicitud y comprobante quedaron registrados en estado 'Pendiente de verificación'. El equipo administrativo activará o renovará tu plan una vez confirmado el pago.",
+        "Solicitud registrada en verificación. Puedes dar seguimiento en Pagos y Facturación.",
     });
   } catch (error) {
+    if (error instanceof BillingError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.status }
+      );
+    }
     return apiErrorResponse(error);
   }
 }

@@ -70,30 +70,41 @@ model Tenant {
   backups              TenantBackup[]
   platformAuditLogs    PlatformAuditLog[]
   announcements        PlatformAnnouncement[]
+  paymentMethods       TenantPaymentMethod[]
+  paymentRequests      BillingPaymentRequest[]
+  creditLedger         TenantCreditLedger[]
+  billingNotifications BillingNotification[]
 }
 
 model Subscription {
-  id                String    @id @default(cuid())
-  tenantId          String    @unique
-  planCode          String    @default("EMPRENDEDOR") // EMPRENDEDOR | PROFESIONAL | EMPRESARIAL
-  status            String    @default("TRIAL") // TRIAL | ACTIVE | PAST_DUE | CANCELLED
-  financialStatus   String    @default("TRIAL") // UP_TO_DATE | TRIAL | PENDING_PAYMENT | GRACE_PERIOD | OVERDUE | CANCELLED
-  priceCrc          Float     @default(12000)
-  billingCycle      String    @default("MONTHLY") // MONTHLY | ANNUAL
-  paymentProvider   String    @default("TILOPAY") // TILOPAY | ONVOPAY | SINPE_MANUAL
-  trialEndsAt       DateTime
-  currentPeriodEnd  DateTime
-  gracePeriodEndsAt DateTime?
-  cancelledAt       DateTime?
-  cancelReason      String    @default("")
-  maxUsers          Int       @default(2)
-  maxProducts       Int       @default(500)
-  maxBranches       Int       @default(1)
-  maxStorageMb      Int       @default(100)
-  promoCode         String    @default("")
-  discountPct       Float     @default(0)
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                       String    @id @default(cuid())
+  tenantId                 String    @unique
+  planCode                 String    @default("EMPRENDEDOR") // EMPRENDEDOR | PROFESIONAL | EMPRESARIAL
+  status                   String    @default("TRIAL") // TRIAL | ACTIVE | PAST_DUE | CANCELLED
+  financialStatus          String    @default("TRIAL") // UP_TO_DATE | TRIAL | PENDING_PAYMENT | GRACE_PERIOD | OVERDUE | CANCELLED
+  priceCrc                 Float     @default(12000)
+  billingCycle             String    @default("MONTHLY") // MONTHLY | ANNUAL
+  paymentProvider          String    @default("TILOPAY") // TILOPAY | ONVOPAY | SINPE_MANUAL
+  trialEndsAt              DateTime
+  currentPeriodStart       DateTime  @default(now())
+  currentPeriodEnd         DateTime
+  gracePeriodEndsAt        DateTime?
+  cancelledAt              DateTime?
+  cancelReason             String    @default("")
+  autoRenew                Boolean   @default(false)
+  cancelAtPeriodEnd        Boolean   @default(false)
+  pendingPlanCode          String?
+  pendingBillingCycle      String?
+  pendingChangeEffectiveAt DateTime?
+  creditBalanceCrc         Float     @default(0)
+  maxUsers                 Int       @default(2)
+  maxProducts              Int       @default(500)
+  maxBranches              Int       @default(1)
+  maxStorageMb             Int       @default(100)
+  promoCode                String    @default("")
+  discountPct              Float     @default(0)
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
@@ -640,10 +651,23 @@ model PlanChangeHistory {
 model SubscriptionPayment {
   id               String    @id @default(cuid())
   tenantId         String
+  transactionId    String?   @unique
+  idempotencyKey   String?   @unique
+  requestId        String?
   invoiceNumber    String    @default("")
+  concept          String    @default("Renovación de suscripción")
   planCode         String
   billingCycle     String    @default("MONTHLY") // MONTHLY | ANNUAL
+  periodStart      DateTime?
+  periodEnd        DateTime?
+  subtotalCrc      Float     @default(0)
+  discountCrc      Float     @default(0)
+  taxCrc           Float     @default(0)
+  creditAppliedCrc Float     @default(0)
   amountCrc        Float
+  currency         String    @default("CRC")
+  documentType     String    @default("PAYMENT_RECEIPT") // INVOICE | PAYMENT_RECEIPT | CREDIT_NOTE | DEBIT_NOTE | INTERNAL_ADJUSTMENT
+  documentNumber   String    @default("")
   provider         String    @default("SINPE_MANUAL") // TILOPAY | ONVOPAY | SINPE_MANUAL | CASH | BANK_TRANSFER
   reference        String    @default("")
   receiptNote      String    @default("")
@@ -656,6 +680,7 @@ model SubscriptionPayment {
   verifiedByName   String    @default("")
   rejectionReason  String    @default("")
   graceDaysGranted Int       @default(0)
+  ipAddress        String    @default("")
   createdByUserId  String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -720,6 +745,7 @@ model PlatformSetting {
   globalFeaturesJson  String    @default("{}")
   securityPolicyJson  String    @default("{}")
   backupPolicyJson    String    @default("{}")
+  billingPolicyJson   String    @default("{}")
   platformVersion     String    @default("2.0.0")
   updatedByName       String    @default("")
   updatedAt           DateTime  @updatedAt
@@ -740,4 +766,116 @@ model PlatformAnnouncement {
   targetTenant Tenant? @relation(fields: [targetTenantId], references: [id], onDelete: Cascade)
 
   @@index([isActive, startsAt])
+}
+
+model TenantPaymentMethod {
+  id                String   @id @default(cuid())
+  tenantId          String
+  provider          String // SINPE_MANUAL | BANK_TRANSFER | TILOPAY | ONVOPAY
+  label             String
+  holderName        String   @default("")
+  accountMask       String   @default("")
+  brand             String   @default("")
+  last4             String   @default("")
+  tokenRef          String   @default("")
+  isDefault         Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  supportsAutoRenew Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  paymentRequests BillingPaymentRequest[]
+
+  @@index([tenantId, isActive])
+}
+
+model BillingPaymentRequest {
+  id               String    @id @default(cuid())
+  tenantId         String
+  userId           String?
+  idempotencyKey   String    @unique
+  requestType      String    @default("RENEWAL") // RENEWAL | PLAN_UPGRADE | MANUAL_PAYMENT
+  planCode         String
+  billingCycle     String    @default("MONTHLY")
+  paymentMethodId  String?
+  provider         String    @default("SINPE_MANUAL")
+  reference        String    @default("")
+  receiptNote      String    @default("")
+  periodStart      DateTime
+  periodEnd        DateTime
+  subtotalCrc      Float     @default(0)
+  discountCrc      Float     @default(0)
+  taxCrc           Float     @default(0)
+  creditAppliedCrc Float     @default(0)
+  totalDueCrc      Float
+  currency         String    @default("CRC")
+  status           String    @default("PENDING") // PENDING | IN_REVIEW | APPROVED | REJECTED | CANCELLED | EXPIRED
+  rejectionReason  String    @default("")
+  reviewedByUserId String?
+  reviewedByName   String    @default("")
+  reviewedAt       DateTime?
+  paymentId        String?
+  ipAddress        String    @default("")
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  paymentMethod TenantPaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([status, createdAt])
+  @@index([provider, reference])
+}
+
+model TenantCreditLedger {
+  id               String    @id @default(cuid())
+  tenantId         String
+  operationId      String    @unique
+  type             String // DOWNGRADE_CREDIT | CREDIT_APPLIED | CREDIT_RESTORED | ADMIN_CREDIT | ADMIN_DEBIT
+  documentType     String    @default("COMMERCIAL_CREDIT") // CREDIT_NOTE | DEBIT_NOTE | INTERNAL_ADJUSTMENT | COMMERCIAL_CREDIT
+  amountCrc        Float
+  balanceAfterCrc  Float
+  description      String
+  relatedRequestId String?
+  relatedPaymentId String?
+  expiresAt        DateTime?
+  createdByUserId  String?
+  createdByName    String    @default("")
+  createdAt        DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model BillingNotification {
+  id          String   @id @default(cuid())
+  tenantId    String
+  dedupeKey   String?  @unique
+  category    String // EXPIRING_SOON | OVERDUE | GRACE_PERIOD | PAYMENT_APPROVED | PAYMENT_REJECTED | REQUEST_RECEIVED | PLAN_CHANGED | MISSING_PAYMENT_METHOD | CREDIT_ISSUED | CREDIT_APPLIED | SUSPENDED | REACTIVATED | CANCELLED
+  title       String
+  description String
+  priority    String   @default("NORMAL") // LOW | NORMAL | HIGH | CRITICAL
+  isRead      Boolean  @default(false)
+  actionHref  String   @default("/app/pagos")
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isRead, createdAt])
+}
+
+model WebhookEventLog {
+  id           String   @id @default(cuid())
+  provider     String
+  eventId      String   @unique
+  tenantId     String?
+  payloadHash  String
+  status       String   @default("RECEIVED") // RECEIVED | PROCESSED | IGNORED | FAILED
+  errorMessage String   @default("")
+  createdAt    DateTime @default(now())
+
+  @@index([provider, createdAt])
 }

@@ -8,6 +8,7 @@ import {
   ensurePlatformDefaults,
   recordPlatformAudit,
 } from "@/lib/platform-audit";
+import { getBillingPolicy } from "@/lib/billing-service";
 
 const recordPaymentSchema = z.object({
   tenantId: z.string().min(1, "Seleccione un comercio."),
@@ -45,27 +46,44 @@ export async function GET(request: Request) {
     const startOfYear = new Date(now.getFullYear(), 0, 1);
     const sevenDaysFromNow = new Date(now.getTime() + 7 * 86400000);
 
-    const [tenants, payments, settings] = await Promise.all([
-      prisma.tenant.findMany({
-        include: { subscription: true },
-        orderBy: { name: "asc" },
-      }),
-      prisma.subscriptionPayment.findMany({
-        include: {
-          tenant: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              operationalStatus: true,
+    const [tenants, payments, settings, paymentRequests, creditLedger, billingPolicy] =
+      await Promise.all([
+        prisma.tenant.findMany({
+          include: { subscription: true },
+          orderBy: { name: "asc" },
+        }),
+        prisma.subscriptionPayment.findMany({
+          include: {
+            tenant: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                operationalStatus: true,
+              },
             },
           },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 300,
-      }),
-      prisma.platformSetting.findUnique({ where: { id: "global" } }),
-    ]);
+          orderBy: { createdAt: "desc" },
+          take: 300,
+        }),
+        prisma.platformSetting.findUnique({ where: { id: "global" } }),
+        prisma.billingPaymentRequest.findMany({
+          include: {
+            tenant: { select: { id: true, name: true, operationalStatus: true } },
+            paymentMethod: {
+              select: { label: true, provider: true, accountMask: true },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 150,
+        }),
+        prisma.tenantCreditLedger.findMany({
+          include: { tenant: { select: { name: true } } },
+          orderBy: { createdAt: "desc" },
+          take: 80,
+        }),
+        getBillingPolicy(),
+      ]);
 
     // Cálculo MRR real (solo suscripciones al día o en gracia)
     let mrrCrc = 0;
@@ -195,9 +213,16 @@ export async function GET(request: Request) {
         financialStatus: t.subscription?.financialStatus || "TRIAL",
         billingCycle: t.subscription?.billingCycle || "MONTHLY",
         priceCrc: t.subscription?.priceCrc || 0,
+        creditBalanceCrc: t.subscription?.creditBalanceCrc || 0,
         currentPeriodEnd: t.subscription?.currentPeriodEnd || null,
         gracePeriodEndsAt: t.subscription?.gracePeriodEndsAt || null,
       })),
+      paymentRequests,
+      creditLedger,
+      billingPolicy,
+      totalCreditBalanceCrc: round2(
+        tenants.reduce((acc, t) => acc + (t.subscription?.creditBalanceCrc || 0), 0)
+      ),
     });
   } catch (error) {
     return apiErrorResponse(error);

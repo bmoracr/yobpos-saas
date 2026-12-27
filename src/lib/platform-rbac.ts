@@ -12,6 +12,7 @@ export type PlatformPermission =
   | "TENANTS_LIFECYCLE"
   | "FINANCE_VIEW"
   | "FINANCE_MANAGE"
+  | "FINANCE_ADJUSTMENTS"
   | "PLANS_VIEW"
   | "PLANS_MANAGE"
   | "SUPPORT_READ"
@@ -91,6 +92,7 @@ export const PLATFORM_ROLE_PERMISSIONS: Record<PlatformRole, PlatformPermission[
     "TENANTS_LIFECYCLE",
     "FINANCE_VIEW",
     "FINANCE_MANAGE",
+    "FINANCE_ADJUSTMENTS",
     "PLANS_VIEW",
     "PLANS_MANAGE",
     "SUPPORT_READ",
@@ -110,6 +112,7 @@ export const PLATFORM_ROLE_PERMISSIONS: Record<PlatformRole, PlatformPermission[
     "TENANTS_LIFECYCLE",
     "FINANCE_VIEW",
     "FINANCE_MANAGE",
+    "FINANCE_ADJUSTMENTS",
     "PLANS_VIEW",
     "PLANS_MANAGE",
     "SUPPORT_READ",
@@ -125,6 +128,7 @@ export const PLATFORM_ROLE_PERMISSIONS: Record<PlatformRole, PlatformPermission[
     "TENANTS_VIEW",
     "FINANCE_VIEW",
     "FINANCE_MANAGE",
+    "FINANCE_ADJUSTMENTS",
     "PLANS_VIEW",
     "PLANS_MANAGE",
     "AUDIT_GLOBAL_VIEW",

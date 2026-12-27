@@ -1,334 +1,506 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, CreditCard, ShieldCheck, Loader2, Sparkles } from "lucide-react";
-import { PAYMENT_PROVIDERS_SAAS, SAAS_PLANS } from "@/lib/constants";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Calculator,
+  Check,
+  CheckCircle2,
+  Loader2,
+  Receipt,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { formatCRC, formatShortDateCR } from "@/lib/format";
-import type { SubscriptionDTO } from "@/types/pos";
+import {
+  NORMALIZED_STATUS_META,
+  type BillingCycle,
+  type NormalizedSubscriptionStatus,
+  type ProrationSimulation,
+} from "@/lib/billing-engine";
+
+interface PlanOption {
+  code: string;
+  name: string;
+  tagline: string;
+  monthlyPriceCrc: number;
+  annualPriceCrc: number;
+  maxUsers: number;
+  maxProducts: number;
+  maxBranches: number;
+  promoDiscountPct: number;
+  isHighlight: boolean;
+  features: string[];
+}
+
+interface SubscriptionPayload {
+  subscription: {
+    id: string;
+    planCode: string;
+    status: string;
+    financialStatus: string;
+    priceCrc: number;
+    billingCycle: BillingCycle;
+    currentPeriodStart: string;
+    currentPeriodEnd: string;
+    autoRenew: boolean;
+    cancelAtPeriodEnd: boolean;
+    pendingPlanCode: string | null;
+    pendingBillingCycle: string | null;
+    pendingChangeEffectiveAt: string | null;
+    creditBalanceCrc: number;
+    maxUsers: number;
+    maxProducts: number;
+    maxBranches: number;
+  };
+  rules: {
+    normalizedStatus: NormalizedSubscriptionStatus;
+    daysRemaining: number;
+    daysOverdue: number;
+    canChangePlan: boolean;
+    changePlanBlockedReason: string;
+    canCancelAutoRenew: boolean;
+    canReactivate: boolean;
+  };
+  usage: { users: number; products: number; branches: number };
+  policy: {
+    monthlyDays: number;
+    annualDays: number;
+    downgradePolicy: string;
+  };
+  defaultPaymentMethod: { id: string; label: string; provider: string } | null;
+  canEdit: boolean;
+  plans: PlanOption[];
+}
 
 function SuscripcionContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const highlightedPlan = searchParams.get("highlight");
-  const [subscription, setSubscription] = useState<SubscriptionDTO | null>(null);
-  const [usage, setUsage] = useState({ users: 0, products: 0 });
-  const [billingCycle, setBillingCycle] = useState<"MONTHLY" | "ANNUAL">("MONTHLY");
-  const [provider, setProvider] = useState<"TILOPAY" | "ONVOPAY" | "SINPE_MANUAL">("TILOPAY");
-  const [sinpeReference, setSinpeReference] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [updatingPlan, setUpdatingPlan] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [payments, setPayments] = useState<
-    Array<{
-      id: string;
-      invoiceNumber: string;
-      planCode: string;
-      billingCycle: string;
-      amountCrc: number;
-      provider: string;
-      reference: string;
-      status: string;
-      rejectionReason: string;
-      createdAt: string;
-    }>
-  >([]);
 
-  const loadSubscription = useCallback(async () => {
+  const [data, setData] = useState<SubscriptionPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [cycle, setCycle] = useState<BillingCycle>("MONTHLY");
+  const [sim, setSim] = useState<ProrationSimulation | null>(null);
+  const [simLoading, setSimLoading] = useState(false);
+  const [applyCredit, setApplyCredit] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [cancelModal, setCancelModal] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [reference, setReference] = useState("");
+
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/subscription");
-      const data = await res.json();
-      if (data.subscription) {
-        setSubscription(data.subscription);
-        setBillingCycle(data.subscription.billingCycle as "MONTHLY" | "ANNUAL");
-        setProvider(
-          data.subscription.paymentProvider as "TILOPAY" | "ONVOPAY" | "SINPE_MANUAL"
-        );
+      const json = await res.json();
+      if (res.ok && json.subscription) {
+        setData(json);
+        setCycle(json.subscription.billingCycle || "MONTHLY");
       }
-      if (data.usage) setUsage(data.usage);
-      if (Array.isArray(data.payments)) setPayments(data.payments);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSubscription();
-  }, [loadSubscription]);
+    void load();
+  }, [load]);
 
-  async function handleSelectPlan(planCode: "EMPRENDEDOR" | "PROFESIONAL" | "EMPRESARIAL") {
-    setUpdatingPlan(planCode);
-    setMessage("");
-    setError("");
+  async function openSimulator(targetPlanCode: string, targetCycle: BillingCycle) {
+    setMsg(null);
+    setSimLoading(true);
     try {
-      const res = await fetch("/api/subscription", {
-        method: "PATCH",
+      const res = await fetch("/api/subscription/simulate", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          planCode,
-          billingCycle,
-          paymentProvider: provider,
-          sinpeReference: provider === "SINPE_MANUAL" ? sinpeReference : "",
+          mode: "PLAN_CHANGE",
+          targetPlanCode,
+          targetBillingCycle: targetCycle,
+          applyAvailableCredit: applyCredit,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "No se pudo actualizar la suscripción.");
+      const json = await res.json();
+      if (res.ok && json.simulation) {
+        setSim(json.simulation);
       } else {
-        setSubscription(data.subscription);
-        setMessage(
-          data.message ||
-            `Solicitud para el plan ${planCode} registrada en verificación.`
-        );
-        setSinpeReference("");
-        await loadSubscription();
-        router.refresh();
+        setMsg({ type: "err", text: json.error || "No se pudo simular el cambio." });
       }
     } finally {
-      setUpdatingPlan(null);
+      setSimLoading(false);
     }
   }
 
-  if (loading || !subscription) {
+  async function confirmPlanChange() {
+    if (!sim) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/subscription/change", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetPlanCode: sim.targetPlanCode,
+          targetBillingCycle: sim.targetBillingCycle,
+          paymentMethodId: data?.defaultPaymentMethod?.id || null,
+          reference,
+          applyAvailableCredit: applyCredit,
+          idempotencyKey: `UI-${sim.targetPlanCode}-${sim.targetBillingCycle}-${Date.now()}`,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setMsg({ type: "err", text: json.error || "No se pudo aplicar el cambio." });
+      } else {
+        setSim(null);
+        setReference("");
+        setMsg({
+          type: "ok",
+          text:
+            json.mode === "SCHEDULED_DOWNGRADE"
+              ? "Reducción de plan programada al final del período actual."
+              : json.mode === "APPLIED_IMMEDIATELY"
+                ? "Cambio de plan aplicado inmediatamente."
+                : "Solicitud de cambio registrada en Pagos y Facturación para validación.",
+        });
+        await load();
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancelOrReactivate(action: "CANCEL" | "REACTIVATE") {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/subscription/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, reason: cancelReason }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setMsg({ type: "err", text: json.error || "Error actualizando renovación." });
+      } else {
+        setCancelModal(false);
+        setCancelReason("");
+        setMsg({
+          type: "ok",
+          text:
+            action === "CANCEL"
+              ? "Cancelación programada. Conservarás acceso y datos hasta el vencimiento."
+              : "Renovación reactivada correctamente.",
+        });
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading || !data) {
     return (
       <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-500">
         <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
-        <span>Cargando estado de suscripción...</span>
+        <span>Cargando plan y suscripción...</span>
       </div>
     );
   }
 
-  const userPct = Math.min(100, Math.round((usage.users / subscription.maxUsers) * 100));
-  const prodPct = Math.min(100, Math.round((usage.products / subscription.maxProducts) * 100));
+  const { subscription: sub, rules, usage, plans } = data;
+  const statusMeta =
+    NORMALIZED_STATUS_META[rules.normalizedStatus] || NORMALIZED_STATUS_META.ACTIVE;
+  const currentPlan = plans.find((p) => p.code === sub.planCode);
+  const userPct = Math.min(100, Math.round((usage.users / Math.max(1, sub.maxUsers)) * 100));
+  const prodPct = Math.min(
+    100,
+    Math.round((usage.products / Math.max(1, sub.maxProducts)) * 100)
+  );
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Suscripción y Plan Comercial
-        </h1>
-        <p className="text-xs text-slate-500">
-          Administra tu plan en colones, límites de usuarios y método de cobro preferido en Costa Rica.
-        </p>
-      </div>
-
-      {/* Estado actual */}
-      <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:grid-cols-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span
-            className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ${
-              subscription.status === "ACTIVE"
-                ? "bg-emerald-100 text-emerald-800"
-                : "bg-amber-100 text-amber-800"
-            }`}
-          >
-            {subscription.status === "ACTIVE" ? "Suscripción Activa" : "Prueba Gratuita (14 días)"}
-          </span>
-          <h2 className="mt-2 text-xl font-extrabold text-slate-900">
-            Plan {subscription.planCode}
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Monto: <strong>{formatCRC(subscription.priceCrc)}</strong> (
-            {subscription.billingCycle === "ANNUAL" ? "Anual" : "Mensual"}) · Vence:{" "}
-            {formatShortDateCR(subscription.currentPeriodEnd)}
+          <h1 className="text-xl font-bold text-slate-900">Mi Suscripción</h1>
+          <p className="text-xs text-slate-500">
+            Administra exclusivamente tu plan contratado, límites de uso y cambios
+            proporcionales.
           </p>
         </div>
+        <Link
+          href="/app/pagos"
+          className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+        >
+          <Receipt className="h-3.5 w-3.5" />
+          <span>Ir a Pagos y Facturación</span>
+        </Link>
+      </div>
 
-        <div className="space-y-3 lg:col-span-2">
-          <div>
-            <div className="flex justify-between text-xs font-semibold">
-              <span className="text-slate-700">Usuarios / Cajeros activos</span>
-              <span className="text-slate-900">
-                {usage.users} / {subscription.maxUsers}
+      {msg && (
+        <div
+          className={`flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-semibold ${
+            msg.type === "ok"
+              ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border border-red-200 bg-red-50 text-red-700"
+          }`}
+        >
+          {msg.type === "ok" ? (
+            <CheckCircle2 className="h-4 w-4" />
+          ) : (
+            <AlertTriangle className="h-4 w-4" />
+          )}
+          <span>{msg.text}</span>
+        </div>
+      )}
+
+      {/* Resumen del plan actual */}
+      <div className="grid gap-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:grid-cols-12">
+        <div className="space-y-2 lg:col-span-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.className}`}>
+              {statusMeta.label}
+            </span>
+            {sub.cancelAtPeriodEnd && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                Cancela al vencer
               </span>
+            )}
+          </div>
+          <h2 className="text-2xl font-extrabold text-slate-900">
+            {currentPlan?.name || `Plan ${sub.planCode}`}
+          </h2>
+          <p className="text-sm font-bold text-emerald-700">
+            {formatCRC(sub.priceCrc)} / {sub.billingCycle === "ANNUAL" ? "año" : "mes"}
+          </p>
+          <div className="grid grid-cols-2 gap-2 pt-2 text-xs text-slate-600">
+            <div>
+              <p className="text-[10px] text-slate-400">Inicio vigencia</p>
+              <p className="font-semibold text-slate-800">
+                {formatShortDateCR(sub.currentPeriodStart)}
+              </p>
             </div>
-            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full rounded-full bg-emerald-600" style={{ width: `${userPct}%` }} />
+            <div>
+              <p className="text-[10px] text-slate-400">Vencimiento</p>
+              <p className="font-semibold text-slate-800">
+                {formatShortDateCR(sub.currentPeriodEnd)} ({rules.daysRemaining}d)
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-400">Renovación automática</p>
+              <p className="font-semibold text-slate-800">
+                {sub.autoRenew ? "Activa" : "Manual"}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-400">Saldo a favor</p>
+              <p className="font-semibold text-emerald-700">
+                {formatCRC(sub.creditBalanceCrc)}
+              </p>
             </div>
           </div>
 
-          <div>
-            <div className="flex justify-between text-xs font-semibold">
-              <span className="text-slate-700">Productos activos en catálogo</span>
-              <span className="text-slate-900">
-                {usage.products} / {subscription.maxProducts}
-              </span>
+          {sub.pendingPlanCode && (
+            <div className="mt-2 rounded-xl border border-violet-200 bg-violet-50 p-2.5 text-[11px] font-semibold text-violet-900">
+              Cambio programado: <strong>{sub.pendingPlanCode}</strong> (
+              {sub.pendingBillingCycle}) el{" "}
+              {sub.pendingChangeEffectiveAt
+                ? formatShortDateCR(sub.pendingChangeEffectiveAt)
+                : "-"}
             </div>
-            <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              <div className="h-full rounded-full bg-sky-600" style={{ width: `${prodPct}%` }} />
+          )}
+        </div>
+
+        <div className="space-y-4 lg:col-span-7">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <div className="flex justify-between text-xs font-semibold">
+                <span>Usuarios activos</span>
+                <span>
+                  {usage.users} / {sub.maxUsers}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 rounded-full bg-slate-100">
+                <div
+                  className="h-2 rounded-full bg-emerald-600"
+                  style={{ width: `${userPct}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-xs font-semibold">
+                <span>Productos activos</span>
+                <span>
+                  {usage.products} / {sub.maxProducts}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2 rounded-full bg-slate-100">
+                <div
+                  className="h-2 rounded-full bg-sky-600"
+                  style={{ width: `${prodPct}%` }}
+                />
+              </div>
             </div>
           </div>
+
+          {currentPlan && (
+            <div className="rounded-xl bg-slate-50 p-3.5 text-xs">
+              <p className="font-bold text-slate-700">
+                Funcionalidades incluidas ({currentPlan.features.length})
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {currentPlan.features.length === 0 ? (
+                  <span className="text-slate-500">
+                    Funciones esenciales de caja, inventario y Hacienda v4.4.
+                  </span>
+                ) : (
+                  currentPlan.features.map((f) => (
+                    <span
+                      key={f}
+                      className="rounded-lg bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200"
+                    >
+                      {f.replaceAll("_", " ")}
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {data.canEdit && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {rules.canCancelAutoRenew && (
+                <button
+                  type="button"
+                  onClick={() => setCancelModal(true)}
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                >
+                  Cancelar renovación
+                </button>
+              )}
+              {rules.canReactivate && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleCancelOrReactivate("REACTIVATE")}
+                  className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                >
+                  Reactivar renovación
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Selector pasarela CR y ciclo */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <CreditCard className="h-4 w-4 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Método de Cobro Recurrente
-            </h3>
-          </div>
-
-          <div className="inline-flex rounded-xl bg-slate-100 p-1">
-            <button
-              type="button"
-              onClick={() => setBillingCycle("MONTHLY")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                billingCycle === "MONTHLY" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
-              }`}
-            >
-              Pago Mensual
-            </button>
-            <button
-              type="button"
-              onClick={() => setBillingCycle("ANNUAL")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                billingCycle === "ANNUAL"
-                  ? "bg-white text-emerald-700 shadow-sm"
-                  : "text-slate-600"
-              }`}
-            >
-              Pago Anual (2 meses gratis)
-            </button>
-          </div>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-3">
-          {PAYMENT_PROVIDERS_SAAS.map((prov) => (
-            <button
-              key={prov.code}
-              type="button"
-              onClick={() => setProvider(prov.code)}
-              className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                provider === prov.code
-                  ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20"
-                  : "border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <p className="text-xs font-bold text-slate-900">{prov.name}</p>
-              <p className="mt-1 text-[11px] text-slate-600">{prov.description}</p>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-start gap-2 rounded-xl bg-sky-50 p-3 text-xs text-sky-900">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-          <span>
-            Elige tu método de cobro preferido en Costa Rica (<strong>Tilopay</strong>,{" "}
-            <strong>OnvoPay</strong> o <strong>SINPE Móvil mensual o anual</strong>). Los cambios de plan
-            ajustan tus límites al instante. Incluye <strong>₡0 instalación</strong>,{" "}
-            <strong>comprobantes ilimitados</strong> y <strong>1 acceso Contador gratis</strong>.
-          </span>
-        </div>
-
-        {provider === "SINPE_MANUAL" && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs space-y-2">
-            <p className="font-semibold text-emerald-950">
-              Pago {billingCycle === "ANNUAL" ? "anual (2 meses gratis)" : "mensual sin tarjeta"} por SINPE Móvil
+      {/* Selector de ciclo + comparación de planes con simulador */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">
+            Cambiar de plan o ciclo de facturación
+          </h3>
+          {!rules.canChangePlan && rules.changePlanBlockedReason && (
+            <p className="text-xs font-semibold text-amber-700">
+              {rules.changePlanBlockedReason}
             </p>
-            <input
-              type="text"
-              value={sinpeReference}
-              onChange={(e) => setSinpeReference(e.target.value)}
-              placeholder="Número de comprobante SINPE (opcional para activación inmediata)"
-              className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-500 focus:outline-none sm:max-w-md"
-            />
-          </div>
-        )}
+          )}
+        </div>
+
+        <div className="inline-flex rounded-xl bg-slate-200/70 p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setCycle("MONTHLY")}
+            className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+              cycle === "MONTHLY" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+            }`}
+          >
+            Mensual ({data.policy.monthlyDays}d)
+          </button>
+          <button
+            type="button"
+            onClick={() => setCycle("ANNUAL")}
+            className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+              cycle === "ANNUAL" ? "bg-white text-emerald-700 shadow-xs" : "text-slate-600"
+            }`}
+          >
+            Anual ({data.policy.annualDays}d)
+          </button>
+        </div>
       </div>
 
-      {message && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
-          {message}
-        </div>
-      )}
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
-          {error}
-        </div>
-      )}
-
-      {highlightedPlan && highlightedPlan !== subscription.planCode && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-950">
-          <Sparkles className="h-4 w-4 shrink-0 text-amber-600" />
-          <span>
-            Selecciona el{" "}
-            <strong>
-              {highlightedPlan === "EMPRESARIAL"
-                ? "Plan Empresarial"
-                : "Plan Profesional"}
-            </strong>{" "}
-            abajo para desbloquear de inmediato la función que acabas de explorar.
-          </span>
-        </div>
-      )}
-
-      {/* Tarjetas de planes */}
       <div className="grid gap-5 lg:grid-cols-3">
-        {SAAS_PLANS.map((plan) => {
-          const isCurrent =
-            subscription.planCode === plan.code &&
-            subscription.billingCycle === billingCycle;
-          const isRecommendedTarget =
-            highlightedPlan === plan.code && subscription.planCode !== plan.code;
-          const price =
-            billingCycle === "ANNUAL" ? plan.annualPriceCrc : plan.monthlyPriceCrc;
-
+        {plans.map((p) => {
+          const isCurrent = p.code === sub.planCode && cycle === sub.billingCycle;
+          const isRec = highlightedPlan === p.code && !isCurrent;
+          const price = cycle === "ANNUAL" ? p.annualPriceCrc : p.monthlyPriceCrc;
           return (
             <div
-              key={plan.code}
-              className={`relative flex flex-col justify-between rounded-2xl border bg-white p-6 ${
-                isRecommendedTarget
-                  ? "border-amber-500 ring-2 ring-amber-400 shadow-lg"
-                  : plan.highlight
-                  ? "border-emerald-500 shadow-md"
-                  : "border-slate-200"
+              key={p.code}
+              className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-xs ${
+                isRec
+                  ? "border-amber-500 ring-2 ring-amber-300"
+                  : isCurrent
+                    ? "border-emerald-500"
+                    : "border-slate-200"
               }`}
             >
               <div>
-                {isRecommendedTarget && (
-                  <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                    <Sparkles className="h-3 w-3" />
-                    <span>Recomendado para desbloquear</span>
-                  </span>
-                )}
-                <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
-                <p className="mt-1 text-xs text-slate-500">{plan.tagline}</p>
-
-                <p className="mt-4 text-3xl font-extrabold text-slate-900">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-base font-bold text-slate-900">{p.name}</h4>
+                  {isCurrent && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Actual
+                    </span>
+                  )}
+                  {isRec && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                      <Sparkles className="h-3 w-3" />
+                      Recomendado
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">{p.tagline}</p>
+                <p className="mt-4 text-2xl font-extrabold text-slate-900">
                   {formatCRC(price)}
-                  <span className="text-xs font-medium text-slate-500">
-                    /{billingCycle === "ANNUAL" ? "año" : "mes"}
+                  <span className="text-xs font-normal text-slate-500">
+                    /{cycle === "ANNUAL" ? "año" : "mes"}
                   </span>
                 </p>
-
-                <ul className="mt-5 space-y-2">
-                  {plan.features.map((feat) => (
-                    <li key={feat} className="flex items-start gap-2 text-xs text-slate-700">
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
+                <ul className="mt-4 space-y-1.5 text-xs text-slate-700">
+                  <li className="flex items-center gap-1.5">
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    Hasta {p.maxUsers} usuarios · {p.maxBranches} sucursal(es)
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    Hasta {p.maxProducts.toLocaleString("es-CR")} productos
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    {p.features.length} módulos avanzados
+                  </li>
                 </ul>
               </div>
 
               <button
                 type="button"
-                disabled={updatingPlan !== null}
-                onClick={() => handleSelectPlan(plan.code)}
-                className={`mt-6 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition cursor-pointer ${
-                  isCurrent
-                    ? "border border-emerald-600 bg-emerald-50 text-emerald-800"
-                    : "bg-slate-900 text-white hover:bg-slate-800"
+                disabled={isCurrent || !rules.canChangePlan || !data.canEdit || simLoading}
+                onClick={() => void openSimulator(p.code, cycle)}
+                className={`mt-5 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
+                  isCurrent || !rules.canChangePlan || !data.canEdit
+                    ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                    : "bg-slate-900 text-white hover:bg-slate-800 cursor-pointer"
                 }`}
               >
-                {updatingPlan === plan.code && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <Calculator className="h-3.5 w-3.5" />
                 <span>
-                  {isCurrent ? "Plan Activo (Renovar)" : "Cambiar a este Plan"}
+                  {isCurrent ? "Plan actual" : "Simular cambio de plan"}
                 </span>
               </button>
             </div>
@@ -336,73 +508,189 @@ function SuscripcionContent() {
         })}
       </div>
 
-      {/* Historial real de comprobantes y facturas */}
-      {payments.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-5 py-3.5">
-            <h3 className="text-sm font-bold text-slate-900">
-              Historial de Comprobantes y Pagos ({payments.length})
-            </h3>
+      {/* Modal Simulador de Cambio de Plan */}
+      {sim && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Simulación de cambio de plan
+                </h3>
+                <p className="text-slate-500">
+                  {sim.currentPlanName} ({sim.currentBillingCycle}) →{" "}
+                  <strong>{sim.targetPlanName}</strong> ({sim.targetBillingCycle})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSim(null)}
+                className="rounded-lg p-1 text-slate-400 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl bg-slate-50 p-4">
+              <div className="flex justify-between">
+                <span>Precio original nuevo plan</span>
+                <strong>{formatCRC(sim.originalTargetPriceCrc)}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Días restantes / transcurridos</span>
+                <span>
+                  {sim.remainingDays}d restantes / {sim.elapsedDays}d usados
+                </span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Crédito proporcional del plan actual</span>
+                <span>-{formatCRC(sim.unusedCreditCrc)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Costo proporcional nuevo plan</span>
+                <span>{formatCRC(sim.targetProportionalCostCrc)}</span>
+              </div>
+              {sim.taxCrc > 0 && (
+                <div className="flex justify-between">
+                  <span>Impuesto ({sim.taxRatePct}%)</span>
+                  <span>{formatCRC(sim.taxCrc)}</span>
+                </div>
+              )}
+              {sim.creditAppliedCrc > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Saldo a favor aplicado</span>
+                  <span>-{formatCRC(sim.creditAppliedCrc)}</span>
+                </div>
+              )}
+              {sim.creditGeneratedCrc > 0 && (
+                <div className="flex justify-between font-bold text-sky-700">
+                  <span>Saldo a favor que se generará</span>
+                  <span>+{formatCRC(sim.creditGeneratedCrc)}</span>
+                </div>
+              )}
+              <div className="my-2 h-px bg-slate-200" />
+              <div className="flex justify-between text-sm font-extrabold text-slate-900">
+                <span>Total por pagar hoy</span>
+                <span>{formatCRC(sim.totalDueCrc)}</span>
+              </div>
+              <p className="pt-1 text-[11px] text-slate-500">
+                Vigencia efectiva: {formatShortDateCR(sim.effectiveAt)} →{" "}
+                {formatShortDateCR(sim.newPeriodEnd)}
+              </p>
+            </div>
+
+            {sim.availableCreditCrc > 0 && sim.totalDueCrc >= 0 && (
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={applyCredit}
+                  onChange={(e) => {
+                    setApplyCredit(e.target.checked);
+                    void openSimulator(sim.targetPlanCode, sim.targetBillingCycle);
+                  }}
+                />
+                <span>
+                  Aplicar saldo a favor disponible ({formatCRC(sim.availableCreditCrc)})
+                </span>
+              </label>
+            )}
+
+            {sim.commercialNotes.map((note) => (
+              <p
+                key={note}
+                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900"
+              >
+                {note}
+              </p>
+            ))}
+
+            {sim.totalDueCrc > 0 && (
+              <div className="space-y-2">
+                {!data.defaultPaymentMethod ? (
+                  <Link
+                    href="/app/pagos"
+                    className="flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 font-semibold text-amber-900"
+                  >
+                    <span>Configura un método de pago antes de solicitar el cambio</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                ) : (
+                  <input
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                    placeholder={`Referencia ${data.defaultPaymentMethod.provider} (opcional)`}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2"
+                  />
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSim(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-semibold cursor-pointer"
+              >
+                Cancelar simulación
+              </button>
+              <button
+                type="button"
+                disabled={busy || (sim.totalDueCrc > 0 && !data.defaultPaymentMethod)}
+                onClick={() => void confirmPlanChange()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2 font-bold text-white disabled:opacity-50 cursor-pointer"
+              >
+                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>Confirmar cambio</span>
+              </button>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5">Factura / Fecha</th>
-                  <th className="px-4 py-2.5">Plan / Ciclo</th>
-                  <th className="px-4 py-2.5">Método / Referencia</th>
-                  <th className="px-4 py-2.5">Monto</th>
-                  <th className="px-4 py-2.5">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {payments.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-4 py-2.5">
-                      <p className="font-mono font-semibold text-slate-800">
-                        {p.invoiceNumber || "-"}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {formatShortDateCR(p.createdAt)}
-                      </p>
-                    </td>
-                    <td className="px-4 py-2.5 font-medium text-slate-700">
-                      {p.planCode} ({p.billingCycle})
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-600">
-                      {p.provider} {p.reference ? `· ${p.reference}` : ""}
-                    </td>
-                    <td className="px-4 py-2.5 font-bold text-slate-900">
-                      {formatCRC(p.amountCrc)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                          p.status === "APPROVED"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : p.status === "REJECTED"
-                              ? "bg-red-100 text-red-700"
-                              : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {p.status === "APPROVED"
-                          ? "Aprobado"
-                          : p.status === "REJECTED"
-                            ? "Rechazado"
-                            : p.status === "REFUNDED"
-                              ? "Reembolsado"
-                              : "Pendiente verificación"}
-                      </span>
-                      {p.rejectionReason && (
-                        <p className="mt-0.5 text-[10px] text-red-600">
-                          {p.rejectionReason}
-                        </p>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        </div>
+      )}
+
+      {/* Modal Cancelar Renovación */}
+      {cancelModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs">
+            <h3 className="text-base font-bold text-slate-900">
+              Cancelar renovación de suscripción
+            </h3>
+            <p className="text-slate-600">
+              Mantendrás tu acceso completo hasta el{" "}
+              <strong>{formatShortDateCR(sub.currentPeriodEnd)}</strong>. Tu información e
+              historial se conservarán según nuestra política de retención.
+            </p>
+            <textarea
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="Motivo opcional de cancelación..."
+              rows={3}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelModal(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 font-semibold cursor-pointer"
+              >
+                Conservar plan
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleCancelOrReactivate("CANCEL")}
+                className="rounded-xl bg-red-600 px-4 py-2 font-bold text-white cursor-pointer"
+              >
+                Confirmar cancelación
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -414,9 +702,8 @@ export default function SuscripcionPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-500">
+        <div className="flex h-64 items-center justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
-          <span>Cargando estado de suscripción...</span>
         </div>
       }
     >

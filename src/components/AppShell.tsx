@@ -94,6 +94,7 @@ const NAV_ITEMS = [
   { href: "/app/auditoria", label: "Auditoría Antifraude", icon: ShieldCheck },
   { href: "/app/integraciones", label: "Integraciones", icon: Plug },
   { href: "/app/suscripcion", label: "Suscripción", icon: CreditCard },
+  { href: "/app/pagos", label: "Pagos y Facturación", icon: Receipt },
   { href: "/app/configuracion", label: "Configuración", icon: Settings },
 ];
 
