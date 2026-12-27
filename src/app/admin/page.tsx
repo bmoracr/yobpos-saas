@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Activity,
   AlertTriangle,
@@ -10,32 +9,54 @@ import {
   Building2,
   CheckCircle2,
   Download,
-  ExternalLink,
+  Loader2,
   MousePointerClick,
   RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  Loader2,
-  TrendingUp,
-  Lock,
   ScrollText,
+  ShieldAlert,
+  TrendingUp,
 } from "lucide-react";
-import { PLATFORM_BRAND } from "@/lib/brand";
-import { getHaciendaModeLabel } from "@/lib/constants";
-import { formatCRC, formatDateCR, formatShortDateCR } from "@/lib/format";
+import { formatCRC, formatDateCR } from "@/lib/format";
+
+interface OverviewData {
+  kpis: {
+    totalTenants: number;
+    activeTenants: number;
+    suspendedTenants: number;
+    pendingTenants: number;
+    paidUpToDate: number;
+    pendingPaymentsTenants: number;
+    overdueTenants: number;
+    monthlyRevenueCrc: number;
+    annualRevenueCrc: number;
+    mrrCrc: number;
+    upcomingExpirationsCount: number;
+    alertsCount: number;
+  };
+  charts: {
+    growthSeries: Array<{ label: string; totalTenants: number }>;
+    revenueSeries: Array<{ label: string; revenueCrc: number }>;
+    planDistribution: Array<{ label: string; value: number }>;
+    subscriptionStatus: Array<{ label: string; value: number }>;
+    paymentBehavior: Array<{ label: string; value: number; color: string }>;
+  };
+  alerts: Array<{
+    id: string;
+    severity: "CRITICAL" | "WARN" | "INFO";
+    title: string;
+    detail: string;
+    href: string;
+  }>;
+}
 
 interface AnalyticsData {
   days: number;
   saasSummary: {
-    totalTenants: number;
-    activeTenants: number;
-    trialTenants: number;
-    estimatedMrrCrc: number;
-    totalSalesInPeriod: number;
     totalEvents: number;
     totalClicks: number;
     totalErrors: number;
     buttonSuccessRatePct: number;
+    totalSalesInPeriod: number;
   };
   brokenButtons: Array<{
     module: string;
@@ -43,172 +64,119 @@ interface AnalyticsData {
     path: string;
     errorCount: number;
     deadClickCount: number;
-    totalIssues: number;
-    lastStatusCode: number | null;
     lastErrorMessage: string;
     lastOccurredAt: string;
-    affectedTenants: string[];
   }>;
   topButtons: Array<{
     module: string;
     elementId: string;
     clicks: number;
-    errors: number;
     successRatePct: number;
-  }>;
-  upgradeDemand?: Array<{
-    feature: string;
-    label: string;
-    requiredPlan: string;
-    module: string;
-    clicks: number;
-    affectedTenants: string[];
-    lastOccurredAt: string;
   }>;
   moduleUsage: Array<{
     module: string;
     pageViews: number;
     buttonClicks: number;
     featuresCompleted: number;
-    errors: number;
     totalActivity: number;
-  }>;
-  underusedModules: string[];
-  featureBreakdown: Array<{ feature: string; count: number }>;
-  onboardingFunnel: {
-    landingViews: number;
-    registroViews: number;
-    tenantsCreated: number;
-    tenantsWithSales: number;
-  };
-  tenants: Array<{
-    id: string;
-    name: string;
-    businessType: string;
-    planCode: string;
-    status: string;
-    priceCrc: number;
-    haciendaMode: string;
-    productsCount: number;
-    salesCount: number;
-    usersCount: number;
-    createdAt: string;
-  }>;
-  recentEvents: Array<{
-    id: string;
-    tenantName: string;
-    eventType: string;
-    module: string;
-    elementId: string;
-    path: string;
-    status: string;
-    statusCode: number | null;
-    durationMs: number | null;
-    errorMessage: string;
-    createdAt: string;
   }>;
 }
 
-const FEATURE_LABELS: Record<string, string> = {
-  sale_completed: "Ventas completadas en caja",
-  credit_note_issued: "Notas de crédito emitidas",
-  tenant_registered: "Comercios auto-registrados",
-  hacienda_p12_uploaded: "Llaves .p12 de Hacienda cargadas",
-  payment_gateway_saved: "Pasarelas de pago configuradas",
-};
-
-export default function AdminAnalyticsPage() {
-  const router = useRouter();
+export default function AdminDashboardPage() {
+  const [tab, setTab] = useState<"overview" | "telemetry">("overview");
   const [days, setDays] = useState<1 | 7 | 30>(7);
-  const [data, setData] = useState<AnalyticsData | null>(null);
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [eventFilter, setEventFilter] = useState<
-    "ALL" | "ERRORS" | "CLICKS" | "FEATURES" | "VIEWS"
-  >("ALL");
 
-  const loadAnalytics = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/analytics?days=${days}`);
-      if (res.status === 401 || res.status === 403) {
-        router.push("/login");
-        return;
-      }
-      const json = await res.json();
-      setData(json);
+      const [ovRes, anRes] = await Promise.all([
+        fetch("/api/admin/overview"),
+        fetch(`/api/admin/analytics?days=${days}`),
+      ]);
+      if (ovRes.ok) setOverview(await ovRes.json());
+      if (anRes.ok) setAnalytics(await anRes.json());
     } finally {
       setLoading(false);
     }
-  }, [days, router]);
+  }, [days]);
 
   useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
+    void loadAll();
+  }, [loadAll]);
 
-  if (loading && !data) {
+  if (loading && !overview) {
     return (
-      <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-600">
-        <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
-        <span>Cargando métricas globales {PLATFORM_BRAND.name}...</span>
+      <div className="flex h-64 items-center justify-center gap-2 text-sm text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin text-fuchsia-600" />
+        <span>Cargando Centro de Control Global...</span>
       </div>
     );
   }
 
-  if (!data) return null;
-
-  const maxModuleActivity = Math.max(
+  const k = overview?.kpis;
+  const maxGrowth = Math.max(
     1,
-    ...data.moduleUsage.map((m) => m.totalActivity)
+    ...(overview?.charts.growthSeries.map((g) => g.totalTenants) || [1])
   );
-
-  const filteredEvents = data.recentEvents.filter((ev) => {
-    if (eventFilter === "ERRORS") {
-      return (
-        ev.eventType === "API_ERROR" ||
-        ev.eventType === "CLIENT_ERROR" ||
-        ev.eventType === "DEAD_CLICK"
-      );
-    }
-    if (eventFilter === "CLICKS") return ev.eventType === "BUTTON_CLICK";
-    if (eventFilter === "FEATURES") return ev.eventType === "FEATURE_USED";
-    if (eventFilter === "VIEWS") return ev.eventType === "PAGE_VIEW";
-    return true;
-  });
+  const maxRev = Math.max(
+    1,
+    ...(overview?.charts.revenueSeries.map((r) => r.revenueCrc) || [1])
+  );
+  const totalPlans = Math.max(
+    1,
+    overview?.charts.planDistribution.reduce((a, b) => a + b.value, 0) || 1
+  );
+  const totalFin = Math.max(
+    1,
+    overview?.charts.subscriptionStatus.reduce((a, b) => a + b.value, 0) || 1
+  );
+  const totalPayBeh = Math.max(
+    1,
+    overview?.charts.paymentBehavior.reduce((a, b) => a + b.value, 0) || 1
+  );
 
   return (
     <div className="space-y-6">
-      {/* Toolbar ejecutiva */}
+      {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div>
           <h1 className="text-lg font-extrabold text-slate-900">
-            Dashboard General de la Plataforma
+            Dashboard General del Centro de Control
           </h1>
           <p className="text-xs text-slate-500">
-            Salud operativa, uso de módulos, demanda de upgrades y métricas SaaS en vivo
+            Visión global en tiempo real de comercios, finanzas, alertas y telemetría
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
-            {([1, 7, 30] as const).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDays(d)}
-                className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
-                  days === d ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {d === 1 ? "24h" : `${d} días`}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => setTab("overview")}
+              className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                tab === "overview" ? "bg-slate-900 text-white" : "text-slate-600"
+              }`}
+            >
+              Resumen Global
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("telemetry")}
+              className={`rounded-lg px-3 py-1.5 cursor-pointer ${
+                tab === "telemetry" ? "bg-slate-900 text-white" : "text-slate-600"
+              }`}
+            >
+              Telemetría y Botones
+            </button>
           </div>
 
           <button
             type="button"
-            onClick={loadAnalytics}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            onClick={() => void loadAll()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Actualizar</span>
@@ -216,7 +184,7 @@ export default function AdminAnalyticsPage() {
 
           <Link
             href="/admin/comercios"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white"
           >
             <Building2 className="h-3.5 w-3.5" />
             <span>Comercios</span>
@@ -224,530 +192,316 @@ export default function AdminAnalyticsPage() {
 
           <Link
             href="/admin/auditoria"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
           >
             <ScrollText className="h-3.5 w-3.5" />
             <span>Auditoría</span>
           </Link>
-
-          <a
-            href={`/api/admin/analytics?days=${days}&format=csv`}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Exportar CSV</span>
-          </a>
         </div>
       </div>
 
-      <div className="space-y-6">
-        {/* KPIs */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Comercios e Ingreso Mensual</span>
-              <Building2 className="h-4 w-4 text-emerald-600" />
-            </div>
-            <p className="mt-2 text-2xl font-extrabold text-slate-900">
-              {formatCRC(data.saasSummary.estimatedMrrCrc)}
-              <span className="text-xs font-medium text-slate-400">/mes</span>
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {data.saasSummary.totalTenants} comercios ({data.saasSummary.activeTenants} activos ·{" "}
-              {data.saasSummary.trialTenants} prueba)
-            </p>
+      {tab === "overview" && overview && k && (
+        <>
+          {/* 12 KPIs reales */}
+          <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            {[
+              { label: "Total comercios", value: k.totalTenants, tone: "text-slate-900" },
+              { label: "Activos / Prueba", value: k.activeTenants, tone: "text-emerald-700" },
+              { label: "Suspendidos", value: k.suspendedTenants, tone: "text-red-600" },
+              { label: "Pendientes", value: k.pendingTenants, tone: "text-slate-700" },
+              { label: "Pagos al día", value: k.paidUpToDate, tone: "text-emerald-700" },
+              {
+                label: "Pagos pendientes / Gracia",
+                value: k.pendingPaymentsTenants,
+                tone: "text-amber-600",
+              },
+              { label: "Comercios vencidos", value: k.overdueTenants, tone: "text-red-600" },
+              {
+                label: "Próximos vencimientos (7d)",
+                value: k.upcomingExpirationsCount,
+                tone: "text-amber-700",
+              },
+              { label: "MRR Real", value: formatCRC(k.mrrCrc), tone: "text-emerald-700" },
+              {
+                label: "Ingresos del mes",
+                value: formatCRC(k.monthlyRevenueCrc),
+                tone: "text-slate-900",
+              },
+              {
+                label: "Ingresos del año",
+                value: formatCRC(k.annualRevenueCrc),
+                tone: "text-slate-900",
+              },
+              {
+                label: "Alertas activas",
+                value: k.alertsCount,
+                tone: k.alertsCount > 0 ? "text-amber-600" : "text-emerald-700",
+              },
+            ].map((card) => (
+              <div
+                key={card.label}
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+              >
+                <p className="text-[11px] font-semibold text-slate-500">{card.label}</p>
+                <p className={`mt-1 text-xl font-extrabold ${card.tone}`}>{card.value}</p>
+              </div>
+            ))}
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Interacciones ({days === 1 ? "24h" : `${days} días`})</span>
-              <MousePointerClick className="h-4 w-4 text-sky-600" />
-            </div>
-            <p className="mt-2 text-2xl font-extrabold text-slate-900">
-              {data.saasSummary.totalEvents}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {data.saasSummary.totalClicks} clics en botones · {data.saasSummary.totalSalesInPeriod}{" "}
-              ventas
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Tasa de Éxito en Botones</span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            </div>
-            <p className="mt-2 text-2xl font-extrabold text-emerald-700">
-              {data.saasSummary.buttonSuccessRatePct}%
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              Basado en clics sin error HTTP ni bloqueos
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-              <span>Botones con Error / Sin Efecto</span>
-              <ShieldAlert
-                className={`h-4 w-4 ${
-                  data.brokenButtons.length > 0 ? "text-red-600" : "text-emerald-600"
-                }`}
-              />
-            </div>
-            <p
-              className={`mt-2 text-2xl font-extrabold ${
-                data.saasSummary.totalErrors > 0 ? "text-red-600" : "text-slate-900"
-              }`}
-            >
-              {data.saasSummary.totalErrors}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {data.brokenButtons.length} botones distintos reportaron fallos
-            </p>
-          </div>
-        </div>
-
-        {/* Sección 1: Qué falla vs Qué funciona */}
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* Botones con Errores o Sin Respuesta */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-red-600" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Botones con Errores o Sin Respuesta
+          {/* Gráficos 1 y 2: Crecimiento & Ingresos (6 meses) */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <TrendingUp className="h-4 w-4 text-fuchsia-600" />
+                  Crecimiento de comercios (6 meses)
                 </h2>
               </div>
-              <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
-                Prioridad de corrección
-              </span>
-            </div>
-
-            {data.brokenButtons.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-10 text-center">
-                <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-                <p className="mt-2 text-sm font-bold text-slate-800">
-                  ¡Todo está funcionando al 100%!
-                </p>
-                <p className="text-xs text-slate-500">
-                  No se detectaron botones rotos ni clics sin respuesta en este período.
-                </p>
-              </div>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {data.brokenButtons.map((b, idx) => (
-                  <div
-                    key={`${b.module}-${b.elementId}-${idx}`}
-                    className="rounded-xl border border-red-200 bg-red-50/60 p-3.5 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
-                          {b.module}
-                        </span>
-                        <span className="ml-2 font-bold text-slate-900">
-                          {b.elementId}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {b.errorCount > 0 && (
-                          <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            {b.errorCount} error{b.errorCount > 1 ? "es" : ""}
-                            {b.lastStatusCode ? ` (${b.lastStatusCode})` : ""}
-                          </span>
-                        )}
-                        {b.deadClickCount > 0 && (
-                          <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
-                            {b.deadClickCount} sin efecto
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {b.lastErrorMessage && (
-                      <p className="mt-1.5 font-medium text-red-900">{b.lastErrorMessage}</p>
-                    )}
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span className="font-mono">{b.path}</span>
-                      <span>
-                        {b.affectedTenants.length > 0
-                          ? `Comercios: ${b.affectedTenants.join(", ")}`
-                          : "Visitante / Público"}{" "}
-                        · {formatDateCR(b.lastOccurredAt)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Botones Más Usados y Efectivos */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-emerald-600" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Botones Más Usados y Efectivos
-                </h2>
-              </div>
-              <span className="text-[11px] text-slate-500">Top interacciones</span>
-            </div>
-
-            {data.topButtons.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-400">
-                Aún no hay clics registrados en este rango de fechas.
-              </p>
-            ) : (
-              <div className="mt-3 divide-y divide-slate-100">
-                {data.topButtons.map((btn, idx) => (
-                  <div
-                    key={`${btn.module}-${btn.elementId}-${idx}`}
-                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                          {btn.module}
-                        </span>
-                        <p className="truncate font-bold text-slate-900">{btn.elementId}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="font-bold text-slate-700">{btn.clicks} clics</span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                          btn.successRatePct >= 90
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-800"
-                        }`}
-                      >
-                        {btn.successRatePct}% éxito
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Sección 1.5: Demanda de Upgrades (Clics en Funciones Bloqueadas) */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <Lock className="h-4 w-4 text-amber-600" />
-              <h2 className="text-sm font-bold text-slate-900">
-                Demanda de Upgrades (Clics en Funciones Bloqueadas)
-              </h2>
-            </div>
-            <span className="text-[11px] text-slate-500">
-              Señal directa de comercios en planes bajos que intentaron usar funciones Pro/Empresarial
-            </span>
-          </div>
-
-          {!data.upgradeDemand || data.upgradeDemand.length === 0 ? (
-            <p className="py-6 text-center text-xs text-slate-400">
-              Aún no se registran clics sobre candados de plan en este rango de fechas.
-            </p>
-          ) : (
-            <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-              {data.upgradeDemand.map((u) => (
-                <div
-                  key={u.feature}
-                  className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs space-y-1.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-bold text-slate-900">{u.label}</p>
-                    <span className="shrink-0 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                      {u.clicks} intento{u.clicks > 1 ? "s" : ""}
+              <div className="mt-5 flex h-40 items-end gap-3">
+                {overview.charts.growthSeries.map((pt) => (
+                  <div key={pt.label} className="flex flex-1 flex-col items-center gap-1">
+                    <span className="text-[11px] font-bold text-slate-700">
+                      {pt.totalTenants}
+                    </span>
+                    <div
+                      className="w-full rounded-t-lg bg-gradient-to-t from-violet-600 to-fuchsia-400"
+                      style={{
+                        height: `${Math.max(8, Math.round((pt.totalTenants / maxGrowth) * 110))}px`,
+                      }}
+                    />
+                    <span className="text-[10px] font-medium uppercase text-slate-400">
+                      {pt.label}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                    {u.requiredPlan && (
-                      <span className="rounded bg-white px-1.5 py-0.5 font-semibold text-amber-900 ring-1 ring-amber-200">
-                        {u.requiredPlan}
-                      </span>
-                    )}
-                    <span className="uppercase text-slate-500">{u.module}</span>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <BarChart3 className="h-4 w-4 text-emerald-600" />
+                Evolución de ingresos aprobados (6 meses)
+              </h2>
+              <div className="mt-5 flex h-40 items-end gap-3">
+                {overview.charts.revenueSeries.map((pt) => (
+                  <div key={pt.label} className="flex flex-1 flex-col items-center gap-1">
+                    <span className="text-[10px] font-bold text-slate-600">
+                      {pt.revenueCrc > 0 ? `${Math.round(pt.revenueCrc / 1000)}k` : "0"}
+                    </span>
+                    <div
+                      className="w-full rounded-t-lg bg-gradient-to-t from-emerald-600 to-teal-400"
+                      style={{
+                        height: `${Math.max(6, Math.round((pt.revenueCrc / maxRev) * 110))}px`,
+                      }}
+                    />
+                    <span className="text-[10px] font-medium uppercase text-slate-400">
+                      {pt.label}
+                    </span>
                   </div>
-                  <p className="text-[11px] text-slate-600">
-                    {u.affectedTenants.length > 0
-                      ? `Comercios interesados: ${u.affectedTenants.join(", ")}`
-                      : "Exploración registrada"}{" "}
-                    · {formatDateCR(u.lastOccurredAt)}
-                  </p>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Gráficos 3, 4 y 5 */}
+          <div className="grid gap-5 lg:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Distribución de planes</h3>
+              {overview.charts.planDistribution.map((item) => (
+                <div key={item.label} className="text-xs">
+                  <div className="flex justify-between font-semibold">
+                    <span>{item.label}</span>
+                    <span>{item.value}</span>
+                  </div>
+                  <div className="mt-1 h-2 rounded-full bg-slate-100">
+                    <div
+                      className="h-2 rounded-full bg-violet-600"
+                      style={{ width: `${Math.round((item.value / totalPlans) * 100)}%` }}
+                    />
+                  </div>
                 </div>
               ))}
-            </div>
-          )}
-        </div>
-
-        {/* Sección 2: Uso por Módulo y Embudo */}
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4 text-sky-600" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Uso por Módulo y Herramienta
-                </h2>
-              </div>
-              <span className="text-[11px] text-slate-500">
-                Vistas + Clics + Acciones clave
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              {data.moduleUsage.map((m) => {
-                const widthPct = Math.round((m.totalActivity / maxModuleActivity) * 100);
-                return (
-                  <div key={m.module}>
-                    <div className="flex justify-between text-xs">
-                      <span className="font-bold uppercase text-slate-700">{m.module}</span>
-                      <span className="text-slate-600">
-                        {m.pageViews} vistas · {m.buttonClicks} clics ·{" "}
-                        <strong className="text-emerald-700">{m.featuresCompleted} logros</strong>
-                      </span>
-                    </div>
-                    <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-emerald-600"
-                        style={{ width: `${Math.max(widthPct, m.totalActivity > 0 ? 4 : 0)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {data.underusedModules.length > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
-                <p className="font-bold text-amber-900">
-                  Herramientas con menor uso en este período:
-                </p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {data.underusedModules.map((mod) => (
-                    <span
-                      key={mod}
-                      className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold uppercase text-amber-800 border border-amber-200"
-                    >
-                      {mod}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Embudo + Logros Clave */}
-          <div className="space-y-5 lg:col-span-5">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-emerald-600" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Embudo de Autogestión (Conversión)
-                </h2>
-              </div>
-
-              <div className="space-y-2.5 text-xs">
-                {[
-                  { label: "1. Visitas a Portada (/)", val: data.onboardingFunnel.landingViews, color: "bg-slate-800" },
-                  { label: "2. Visitas a Registro (/registro)", val: data.onboardingFunnel.registroViews, color: "bg-sky-600" },
-                  { label: "3. Comercios Creados", val: data.onboardingFunnel.tenantsCreated, color: "bg-indigo-600" },
-                  { label: "4. Comercios con Ventas Reales", val: data.onboardingFunnel.tenantsWithSales, color: "bg-emerald-600" },
-                ].map((stage) => (
-                  <div
-                    key={stage.label}
-                    className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5"
-                  >
-                    <span className="font-semibold text-slate-700">{stage.label}</span>
-                    <span className={`rounded-lg px-2.5 py-1 font-extrabold text-white ${stage.color}`}>
-                      {stage.val}
-                    </span>
-                  </div>
-                ))}
-              </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-              <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-emerald-600" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Funciones Clave Completadas
-                </h2>
-              </div>
-              {data.featureBreakdown.length === 0 ? (
-                <p className="text-xs text-slate-400">Sin logros registrados aún.</p>
-              ) : (
-                <div className="space-y-2 text-xs">
-                  {data.featureBreakdown.map((f) => (
+              <h3 className="text-sm font-bold text-slate-900">Estado de suscripciones</h3>
+              {overview.charts.subscriptionStatus.map((item) => (
+                <div key={item.label} className="text-xs">
+                  <div className="flex justify-between font-semibold">
+                    <span>{item.label}</span>
+                    <span>{item.value}</span>
+                  </div>
+                  <div className="mt-1 h-2 rounded-full bg-slate-100">
                     <div
-                      key={f.feature}
-                      className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
-                    >
-                      <span className="font-medium text-slate-700">
-                        {FEATURE_LABELS[f.feature] || f.feature}
-                      </span>
-                      <span className="font-extrabold text-emerald-700">{f.count}</span>
-                    </div>
-                  ))}
+                      className="h-2 rounded-full bg-sky-600"
+                      style={{ width: `${Math.round((item.value / totalFin) * 100)}%` }}
+                    />
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
-          </div>
-        </div>
 
-        {/* Sección 3: Comercios Suscritos */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-          <div className="border-b border-slate-200 px-5 py-3.5">
-            <h2 className="text-sm font-bold text-slate-900">
-              Comercios Registrados en {PLATFORM_BRAND.name} ({data.tenants.length})
-            </h2>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Comercio</th>
-                  <th className="px-4 py-3">Plan / Estado</th>
-                  <th className="px-4 py-3">Hacienda v4.4</th>
-                  <th className="px-4 py-3">Actividad</th>
-                  <th className="px-4 py-3">Alta</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.tenants.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3">
-                      <p className="font-bold text-slate-900">{t.name}</p>
-                      <p className="text-[11px] text-slate-500">{t.businessType}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-bold text-slate-800">{t.planCode}</span>{" "}
-                      <span
-                        className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          t.status === "ACTIVE"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {t.status}
-                      </span>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        {formatCRC(t.priceCrc)}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {getHaciendaModeLabel(t.haciendaMode)}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {t.productsCount} prod · <strong>{t.salesCount} ventas</strong> ·{" "}
-                      {t.usersCount} usr
-                    </td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {formatShortDateCR(t.createdAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Registro en vivo de eventos */}
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
-            <h2 className="text-sm font-bold text-slate-900">
-              Registro Reciente de Eventos ({filteredEvents.length})
-            </h2>
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-bold">
-              {[
-                { key: "ALL" as const, label: "Todos" },
-                { key: "ERRORS" as const, label: "Solo Errores / Rotos" },
-                { key: "CLICKS" as const, label: "Clics" },
-                { key: "FEATURES" as const, label: "Logros" },
-                { key: "VIEWS" as const, label: "Vistas" },
-              ].map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setEventFilter(f.key)}
-                  className={`rounded-lg px-2.5 py-1 cursor-pointer ${
-                    eventFilter === f.key
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {f.label}
-                </button>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+              <h3 className="text-sm font-bold text-slate-900">Comportamiento de pagos</h3>
+              {overview.charts.paymentBehavior.map((item) => (
+                <div key={item.label} className="text-xs">
+                  <div className="flex justify-between font-semibold">
+                    <span>{item.label}</span>
+                    <span>{item.value}</span>
+                  </div>
+                  <div className="mt-1 h-2 rounded-full bg-slate-100">
+                    <div
+                      className="h-2 rounded-full"
+                      style={{
+                        width: `${Math.round((item.value / totalPayBeh) * 100)}%`,
+                        backgroundColor: item.color,
+                      }}
+                    />
+                  </div>
+                </div>
               ))}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5">Hora</th>
-                  <th className="px-4 py-2.5">Comercio</th>
-                  <th className="px-4 py-2.5">Tipo / Módulo</th>
-                  <th className="px-4 py-2.5">Botón / Elemento</th>
-                  <th className="px-4 py-2.5">Detalle / Error</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredEvents.map((ev) => {
-                  const isErr =
-                    ev.eventType === "API_ERROR" ||
-                    ev.eventType === "CLIENT_ERROR" ||
-                    ev.eventType === "DEAD_CLICK";
-                  return (
-                    <tr key={ev.id} className={isErr ? "bg-red-50/40" : ""}>
-                      <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">
-                        {formatDateCR(ev.createdAt)}
-                      </td>
-                      <td className="px-4 py-2.5 font-medium text-slate-800">
-                        {ev.tenantName}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            isErr
-                              ? "bg-red-100 text-red-700"
-                              : ev.eventType === "FEATURE_USED"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-slate-100 text-slate-700"
-                          }`}
-                        >
-                          {ev.eventType}
-                        </span>
-                        <span className="ml-1.5 font-mono text-[11px] text-slate-500">
-                          {ev.module}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 font-semibold text-slate-900">
-                        {ev.elementId || "-"}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-600">
-                        {ev.errorMessage ? (
-                          <span className="font-medium text-red-700">
-                            {ev.errorMessage}
-                          </span>
-                        ) : (
-                          <span className="font-mono text-[11px] text-slate-400">
-                            {ev.path}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          {/* Panel de alertas */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h2 className="text-sm font-bold text-slate-900">
+              Alertas y Acciones Prioritarias
+            </h2>
+            {overview.alerts.length === 0 ? (
+              <div className="flex items-center gap-2 text-xs text-emerald-700">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Todo en orden. No hay alertas activas en la plataforma.</span>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {overview.alerts.map((a) => (
+                  <Link
+                    key={a.id}
+                    href={a.href}
+                    className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs hover:bg-amber-50"
+                  >
+                    <AlertTriangle
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        a.severity === "CRITICAL" ? "text-red-600" : "text-amber-600"
+                      }`}
+                    />
+                    <div>
+                      <p className="font-bold text-slate-900">{a.title}</p>
+                      <p className="text-[11px] text-slate-600">{a.detail}</p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {tab === "telemetry" && analytics && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-bold">
+              {([1, 7, 30] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDays(d)}
+                  className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                    days === d ? "bg-slate-900 text-white" : "text-slate-600"
+                  }`}
+                >
+                  {d === 1 ? "24h" : `${d}d`}
+                </button>
+              ))}
+            </div>
+            <a
+              href={`/api/admin/analytics?days=${days}&format=csv`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar CSV
+            </a>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                <MousePointerClick className="h-3.5 w-3.5 text-sky-600" />
+                Eventos
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                {analytics.saasSummary.totalEvents}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="text-[11px] text-slate-500">Clics en botones</p>
+              <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                {analytics.saasSummary.totalClicks}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="text-[11px] text-slate-500">Éxito en botones</p>
+              <p className="mt-1 text-2xl font-extrabold text-emerald-700">
+                {analytics.saasSummary.buttonSuccessRatePct}%
+              </p>
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                <ShieldAlert className="h-3.5 w-3.5 text-red-600" />
+                Errores
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-red-600">
+                {analytics.saasSummary.totalErrors}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h3 className="text-sm font-bold text-slate-900">
+                Botones con errores ({analytics.brokenButtons.length})
+              </h3>
+              <div className="mt-3 space-y-2 text-xs">
+                {analytics.brokenButtons.length === 0 ? (
+                  <p className="text-emerald-700">Sin botones rotos en este período.</p>
+                ) : (
+                  analytics.brokenButtons.map((b, i) => (
+                    <div key={i} className="rounded-xl border border-red-200 bg-red-50/50 p-3">
+                      <p className="font-bold text-slate-900">
+                        {b.module} · {b.elementId}
+                      </p>
+                      <p className="text-red-700">{b.lastErrorMessage || b.path}</p>
+                      <p className="text-[10px] text-slate-500">
+                        {formatDateCR(b.lastOccurredAt)}
+                      </p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <Activity className="h-4 w-4 text-emerald-600" />
+                Uso por módulo
+              </h3>
+              <div className="mt-3 space-y-2 text-xs">
+                {analytics.moduleUsage.slice(0, 10).map((m) => (
+                  <div key={m.module} className="flex justify-between">
+                    <span className="font-semibold uppercase text-slate-700">
+                      {m.module}
+                    </span>
+                    <span className="text-slate-500">
+                      {m.pageViews}v · {m.buttonClicks}c · {m.featuresCompleted}l
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

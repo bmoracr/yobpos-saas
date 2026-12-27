@@ -20,6 +20,20 @@ function SuscripcionContent() {
   const [updatingPlan, setUpdatingPlan] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [payments, setPayments] = useState<
+    Array<{
+      id: string;
+      invoiceNumber: string;
+      planCode: string;
+      billingCycle: string;
+      amountCrc: number;
+      provider: string;
+      reference: string;
+      status: string;
+      rejectionReason: string;
+      createdAt: string;
+    }>
+  >([]);
 
   const loadSubscription = useCallback(async () => {
     setLoading(true);
@@ -34,6 +48,7 @@ function SuscripcionContent() {
         );
       }
       if (data.usage) setUsage(data.usage);
+      if (Array.isArray(data.payments)) setPayments(data.payments);
     } finally {
       setLoading(false);
     }
@@ -55,7 +70,6 @@ function SuscripcionContent() {
           planCode,
           billingCycle,
           paymentProvider: provider,
-          simulatePayment: true,
           sinpeReference: provider === "SINPE_MANUAL" ? sinpeReference : "",
         }),
       });
@@ -65,8 +79,11 @@ function SuscripcionContent() {
       } else {
         setSubscription(data.subscription);
         setMessage(
-          `Plan ${planCode} actualizado correctamente con método ${provider}.`
+          data.message ||
+            `Solicitud para el plan ${planCode} registrada en verificación.`
         );
+        setSinpeReference("");
+        await loadSubscription();
         router.refresh();
       }
     } finally {
@@ -318,6 +335,77 @@ function SuscripcionContent() {
           );
         })}
       </div>
+
+      {/* Historial real de comprobantes y facturas */}
+      {payments.length > 0 && (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-200 px-5 py-3.5">
+            <h3 className="text-sm font-bold text-slate-900">
+              Historial de Comprobantes y Pagos ({payments.length})
+            </h3>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5">Factura / Fecha</th>
+                  <th className="px-4 py-2.5">Plan / Ciclo</th>
+                  <th className="px-4 py-2.5">Método / Referencia</th>
+                  <th className="px-4 py-2.5">Monto</th>
+                  <th className="px-4 py-2.5">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {payments.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-2.5">
+                      <p className="font-mono font-semibold text-slate-800">
+                        {p.invoiceNumber || "-"}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatShortDateCR(p.createdAt)}
+                      </p>
+                    </td>
+                    <td className="px-4 py-2.5 font-medium text-slate-700">
+                      {p.planCode} ({p.billingCycle})
+                    </td>
+                    <td className="px-4 py-2.5 text-slate-600">
+                      {p.provider} {p.reference ? `· ${p.reference}` : ""}
+                    </td>
+                    <td className="px-4 py-2.5 font-bold text-slate-900">
+                      {formatCRC(p.amountCrc)}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          p.status === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : p.status === "REJECTED"
+                              ? "bg-red-100 text-red-700"
+                              : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {p.status === "APPROVED"
+                          ? "Aprobado"
+                          : p.status === "REJECTED"
+                            ? "Rechazado"
+                            : p.status === "REFUNDED"
+                              ? "Reembolsado"
+                              : "Pendiente verificación"}
+                      </span>
+                      {p.rejectionReason && (
+                        <p className="mt-0.5 text-[10px] text-red-600">
+                          {p.rejectionReason}
+                        </p>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

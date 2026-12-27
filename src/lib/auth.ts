@@ -13,6 +13,7 @@ import {
 } from "./platform-rbac";
 
 export const SESSION_COOKIE_NAME = "yobpos_session";
+export const SUPPORT_COOKIE_NAME = "yobpos_support_session";
 
 function getSecretKey(): Uint8Array {
   const secret =
@@ -86,6 +87,72 @@ export async function clearSessionCookie(): Promise<void> {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
+export interface SupportJwtPayload {
+  supportSessionId: string;
+  adminUserId: string;
+  targetTenantId: string;
+  mode: "READ_ONLY" | "SUPPORT_WRITE";
+}
+
+export async function createSupportToken(
+  payload: SupportJwtPayload,
+  durationMinutes: number
+): Promise<string> {
+  return new SignJWT({
+    supportSessionId: payload.supportSessionId,
+    adminUserId: payload.adminUserId,
+    targetTenantId: payload.targetTenantId,
+    mode: payload.mode,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${durationMinutes}m`)
+    .sign(getSecretKey());
+}
+
+export async function verifySupportToken(
+  token: string
+): Promise<SupportJwtPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey());
+    if (
+      typeof payload.supportSessionId === "string" &&
+      typeof payload.adminUserId === "string" &&
+      typeof payload.targetTenantId === "string" &&
+      (payload.mode === "READ_ONLY" || payload.mode === "SUPPORT_WRITE")
+    ) {
+      return {
+        supportSessionId: payload.supportSessionId,
+        adminUserId: payload.adminUserId,
+        targetTenantId: payload.targetTenantId,
+        mode: payload.mode,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setSupportCookie(
+  token: string,
+  durationMinutes: number
+): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(SUPPORT_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: durationMinutes * 60,
+  });
+}
+
+export async function clearSupportCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(SUPPORT_COOKIE_NAME);
+}
+
 export async function getSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -118,16 +185,73 @@ export async function getSession() {
     return null;
   }
 
+  let effectiveTenant = user.tenant;
+  let effectiveSubscription = user.tenant.subscription;
+  let supportContext: {
+    sessionId: string;
+    mode: "READ_ONLY" | "SUPPORT_WRITE";
+    adminUserId: string;
+    adminName: string;
+    targetTenantId: string;
+    targetTenantName: string;
+    expiresAt: string;
+    reason: string;
+  } | null = null;
+
+  // Modo Soporte temporal para administradores de plataforma (sin usar credenciales del comercio)
+  if (platformRole) {
+    const supportToken = cookieStore.get(SUPPORT_COOKIE_NAME)?.value;
+    if (supportToken) {
+      const supportPayload = await verifySupportToken(supportToken);
+      if (supportPayload && supportPayload.adminUserId === user.id) {
+        const supportRow = await prisma.supportSession.findUnique({
+          where: { id: supportPayload.supportSessionId },
+          include: {
+            targetTenant: {
+              include: { subscription: true },
+            },
+          },
+        });
+        if (supportRow && supportRow.status === "ACTIVE") {
+          if (supportRow.expiresAt <= new Date()) {
+            await prisma.supportSession
+              .update({
+                where: { id: supportRow.id },
+                data: { status: "EXPIRED", endedAt: new Date() },
+              })
+              .catch(() => undefined);
+          } else if (supportRow.targetTenant) {
+            effectiveTenant = supportRow.targetTenant;
+            effectiveSubscription = supportRow.targetTenant.subscription;
+            supportContext = {
+              sessionId: supportRow.id,
+              mode:
+                supportRow.mode === "SUPPORT_WRITE" ? "SUPPORT_WRITE" : "READ_ONLY",
+              adminUserId: user.id,
+              adminName: user.name,
+              targetTenantId: supportRow.targetTenantId,
+              targetTenantName: supportRow.targetTenant.name,
+              expiresAt: supportRow.expiresAt.toISOString(),
+              reason: supportRow.reason,
+            };
+          }
+        }
+      }
+    }
+  }
+
   return {
     userId: user.id,
-    tenantId: user.tenantId,
+    tenantId: effectiveTenant.id,
+    homeTenantId: user.tenantId,
     role: user.role,
     platformRole,
     email: user.email || "",
     username: user.username || "",
     name: user.name,
-    tenant: user.tenant,
-    subscription: user.tenant.subscription,
+    tenant: effectiveTenant,
+    subscription: effectiveSubscription,
+    supportContext,
   };
 }
 

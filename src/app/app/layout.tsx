@@ -13,14 +13,41 @@ export default async function AuthenticatedAppLayout({
     redirect("/login");
   }
 
-  const openShift = await prisma.cashRegisterSession.findFirst({
-    where: {
-      tenantId: session.tenantId,
-      userId: session.userId,
-      status: "OPEN",
-    },
-    select: { id: true },
-  });
+  const now = new Date();
+  const [openShift, announcements, setting] = await Promise.all([
+    prisma.cashRegisterSession.findFirst({
+      where: {
+        tenantId: session.tenantId,
+        userId: session.userId,
+        status: "OPEN",
+      },
+      select: { id: true },
+    }),
+    prisma.platformAnnouncement.findMany({
+      where: {
+        isActive: true,
+        startsAt: { lte: now },
+        OR: [{ endsAt: null }, { endsAt: { gte: now } }],
+        AND: [
+          {
+            OR: [{ targetTenantId: null }, { targetTenantId: session.tenantId }],
+          },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+      select: {
+        id: true,
+        title: true,
+        message: true,
+        severity: true,
+      },
+    }),
+    prisma.platformSetting.findUnique({
+      where: { id: "global" },
+      select: { maintenanceEnabled: true, maintenanceMessage: true },
+    }),
+  ]);
 
   return (
     <AppShell
@@ -49,6 +76,14 @@ export default async function AuthenticatedAppLayout({
           : null
       }
       hasOpenShift={Boolean(openShift)}
+      supportContext={session.supportContext}
+      announcements={announcements}
+      maintenanceNotice={
+        setting?.maintenanceEnabled
+          ? setting.maintenanceMessage ||
+            "La plataforma se encuentra en ventana de mantenimiento programado."
+          : ""
+      }
     >
       {children}
     </AppShell>

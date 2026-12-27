@@ -63,35 +63,30 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     label: "Finanzas y pagos",
     icon: CreditCard,
     permission: "FINANCE_VIEW",
-    phaseBadge: "F2",
   },
   {
     href: "/admin/planes",
     label: "Planes y suscripciones",
     icon: Layers,
     permission: "PLANS_VIEW",
-    phaseBadge: "F2",
   },
   {
     href: "/admin/soporte",
     label: "Soporte y asistencia",
     icon: Headphones,
     permission: "SUPPORT_READ",
-    phaseBadge: "F3",
   },
   {
     href: "/admin/bases-datos",
     label: "Bases de datos y respaldos",
     icon: Database,
     permission: "DATABASE_VIEW",
-    phaseBadge: "F4",
   },
   {
     href: "/admin/monitoreo",
     label: "Monitoreo del sistema",
     icon: Activity,
     permission: "MONITORING_VIEW",
-    phaseBadge: "F5",
   },
   {
     href: "/admin/auditoria",
@@ -104,14 +99,12 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     label: "Administradores y permisos",
     icon: ShieldCheck,
     permission: "ADMINS_MANAGE",
-    phaseBadge: "F5",
   },
   {
     href: "/admin/configuracion",
     label: "Configuración global",
     icon: Sliders,
     permission: "PLATFORM_SETTINGS_MANAGE",
-    phaseBadge: "F6",
   },
 ];
 
@@ -266,7 +259,7 @@ export function AdminShell({ children, user }: AdminShellProps) {
 
           <div className="flex items-center gap-2 shrink-0">
             <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200 sm:inline-block">
-              Fase 1 activa
+              Centro de Control Activo
             </span>
             <span className="rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white">
               {roleMeta.shortLabel}
